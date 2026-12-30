@@ -5,7 +5,11 @@ saves a fully reviewed merge, and a staleness guard that refuses to run a
 resolution made against a document that moved on.
 """
 
+import pytest
 from httpx import AsyncClient
+
+# These pages still hold a copy; a page with live facts has nothing to update.
+pytestmark = pytest.mark.usefixtures("copied_pages")
 
 
 async def _device(client: AsyncClient, headers: dict, **body) -> dict:

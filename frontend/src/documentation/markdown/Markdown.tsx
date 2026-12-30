@@ -6,11 +6,15 @@ import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 
 import { parseFrontmatter } from '../frontmatter'
+import { LivePanel } from '../components/LivePanel'
+import type { LiveBlockName } from '../liveBlocks'
 import { MEDIA_PATH } from '../media'
 import { textDir } from './direction'
+import { rehypeTaskLines, remarkLiveBlocks } from './liveBlocks'
 import { toggleTaskAtLine } from './tasks'
 import { WikiText } from './WikiText'
 import type { LinkableDevice, LinkableDoc } from '../wikilinks'
+import './note-box.css'
 
 /**
  * Renders a document body.
@@ -29,6 +33,10 @@ export interface MarkdownProps {
   onCreateFromLink?: (label: string) => void
   /** Called when a task checkbox is toggled, with the rewritten body. */
   onToggleTask?: (nextBody: string) => void
+  /** The current facts for the body's live markers. */
+  liveBlocks?: Record<string, string>
+  /** Opens the device's form, from the Edit button on a live panel. */
+  onEditFacts?: () => void
   /** Source lines whose rendered block should be called out, for comparisons. */
   highlightedLines?: readonly number[]
   highlightClassName?: string
@@ -42,11 +50,15 @@ export function Markdown({
   onOpenDoc,
   onCreateFromLink,
   onToggleTask,
+  liveBlocks,
+  onEditFacts,
   highlightedLines,
   highlightClassName,
   className,
 }: MarkdownProps) {
   const { content } = useMemo(() => parseFrontmatter(body), [body])
+  // Rendered positions count from the text; the body counts from the settings block above it.
+  const offset = useMemo(() => body.slice(0, body.length - content.length).split('\n').length - 1, [body, content])
 
   const components = useMemo<Components>(() => {
     const highlighted = (
@@ -60,7 +72,7 @@ export function Markdown({
       return cn(base, intersects && highlightedBase, intersects && highlightClassName)
     }
 
-    return {
+    const map: Components = {
       // Every text node passes through the wiki-link splitter.
       p: ({ children, node }) => (
         <p dir={textDir(node)} className={highlighted(node, 'my-3 leading-relaxed', 'rounded px-1')}>
@@ -125,6 +137,10 @@ export function Markdown({
       th: ({ children, node }) => (
         <th dir={textDir(node)} className="border border-border bg-muted/40 px-3 py-1.5 text-start font-medium">{children}</th>
       ),
+      aside: ({ children, node }) => {
+        const kind = node?.properties?.dataNote
+        return <div dir={textDir(node)} data-kind={kind} className="note-box my-4">{children}</div>
+      },
       blockquote: ({ children, node }) => (
         <blockquote dir={textDir(node)} className={highlighted(node, 'my-4 border-s-2 border-primary/50 bg-muted/30 py-1 ps-4 text-muted-foreground')}>
           {children}
@@ -155,17 +171,27 @@ export function Markdown({
             type="checkbox"
             checked={Boolean(checked)}
             disabled={!onToggleTask || line === undefined}
-            onChange={() => line !== undefined && onToggleTask?.(toggleTaskAtLine(body, line))}
+            onChange={() => line !== undefined && onToggleTask?.(toggleTaskAtLine(body, line + offset))}
             className="me-2 -mb-px align-middle accent-primary"
           />
         )
       },
     }
-  }, [body, devices, docs, highlightClassName, highlightedLines, onCreateFromLink, onOpenDoc, onToggleTask])
+    // `live-block` is not an HTML tag, so the library's own type cannot name it.
+    return {
+      ...map,
+      'live-block': ({ name }: { name: LiveBlockName }) => {
+        const facts = liveBlocks?.[name]
+        // Where a page would only say "nothing here", say nothing.
+        if (facts === '' && (name === 'rack' || name === 'properties')) return null
+        return <LivePanel name={name} facts={facts} onEdit={onEditFacts} />
+      },
+    } as Components
+  }, [body, liveBlocks, offset, onEditFacts, devices, docs, highlightClassName, highlightedLines, onCreateFromLink, onOpenDoc, onToggleTask])
 
   return (
     <div className={className}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSlug]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkLiveBlocks]} rehypePlugins={[rehypeSlug, rehypeTaskLines]} components={components}>
         {content}
       </ReactMarkdown>
     </div>

@@ -102,6 +102,8 @@ class DocumentSummary(BaseModel):
     # map, none of which the inventory wire shape can be compared against
     # field by field.
     drifted: bool = False
+    # The page shows the device's facts live instead of holding a copy.
+    live: bool = False
     reviewed_at: datetime | None = None
     edited_at: datetime | None = None
     facts_synced_at: datetime | None = None
@@ -113,6 +115,8 @@ class DocumentSummary(BaseModel):
 
 class DocumentResponse(DocumentSummary):
     body: str = ""
+    # The current facts, as markdown, for each live marker in the body.
+    live_blocks: dict[str, str] = {}
     facts_snapshot: dict[str, Any] | None = None
 
 
@@ -169,6 +173,9 @@ class PublicDocumentSummary(BaseModel):
 
 class PublicDocumentResponse(PublicDocumentSummary):
     body: str = ""
+    # The facts the body's live markers stand for — the same fields a page has
+    # always printed, read now rather than when it was written.
+    live_blocks: dict[str, str] = {}
 
 
 class PublicRevisionSummary(BaseModel):
@@ -228,6 +235,10 @@ class ScaffoldRequest(BaseModel):
     template_id: str = "device"
     # Only devices whose notes are not empty. What the migration banner sends.
     only_with_notes: bool = False
+
+
+class MakeLiveResponse(BaseModel):
+    converted: int
 
 
 class ScaffoldResponse(BaseModel):

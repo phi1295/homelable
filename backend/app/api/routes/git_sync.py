@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.api.routes.canvas import load_canvas
+from app.api.routes.documents import live_blocks_for
 from app.api.routes.racks import load_racks
 from app.core.config import settings
 from app.core.scheduler import (
@@ -44,6 +45,7 @@ from app.db.models import (
     InventoryDeviceLink,
 )
 from app.services.doc_export import ExportDoc
+from app.services.doc_live import expand
 from app.services.git_restore import (
     CATEGORIES,
     MEDIA,
@@ -230,6 +232,7 @@ async def _collect(db: AsyncSession) -> tuple[list[ExportDoc], list[DiagramExpor
     designs = list((await db.execute(select(Design))).scalars().all())
     # Read before the canvas loaders run, so no row is read after they touch the session.
     extras = await _collect_extras(db, documents, designs)
+    blocks = await live_blocks_for(db, documents)
     designs_meta = [(d.id, d.name, d.design_type, d.icon) for d in designs]
     docs = [
         ExportDoc(
@@ -238,7 +241,7 @@ async def _collect(db: AsyncSession) -> tuple[list[ExportDoc], list[DiagramExpor
             title=doc.title,
             slug=doc.slug,
             parent_id=doc.parent_id,
-            body=doc.body or "",
+            body=expand(doc.body or "", blocks.get(doc.id, {})),
             device_id=doc.device_id,
             node_id=doc.node_id,
             design_id=doc.design_id,

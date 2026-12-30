@@ -1,0 +1,6 @@
+/* A note box, read or written: `> [!warning]` in the file. */
+.note-box { --note: var(--primary); border-inline-start: 3px solid var(--note); background: color-mix(in srgb, var(--note) 8%, transparent); border-radius: 0.25rem; padding: 0.5rem 1rem; }
+.note-box::before { content: attr(data-kind); display: block; text-transform: capitalize; font-weight: 600; font-size: 0.75rem; color: var(--note); }
+.note-box[data-kind='tip'] { --note: var(--status-online, #39d353); }
+.note-box[data-kind='warning'] { --note: var(--status-pending, #e3b341); }
+.note-box[data-kind='caution'] { --note: var(--status-offline, #f85149); }

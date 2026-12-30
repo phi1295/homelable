@@ -40,21 +40,50 @@ unique indexes created in `init_db` (`DOCUMENT_DDL` in `db/database.py` —
 
 ---
 
-## The generated header
+## Live facts
 
-`app/services/doc_template.py` scaffolds a device document from the live facts:
-addresses, hardware, one section per fingerprinted service, rack and zone
-placement, canvas neighbours, custom properties. Old `notes` are appended
-verbatim under `## Notes` behind an HTML-comment provenance marker.
+`app/services/doc_live.py`, mirrored by `frontend/src/documentation/liveBlocks.ts`.
 
-**It is generated once and then belongs to the user.** Nothing rewrites a body
-that already exists. Two things keep it from going stale silently:
+A device page holds no copy of what the inventory knows. It holds a marker,
+`<!-- live:services -->`, and the current facts are shown in its place. The
+device row is the only copy, so the canvas, the inventory and the page cannot
+disagree. The blocks are `device-info`, `services`, `hardware`, `network`,
+`rack`, `properties` and `notes`.
+
+- **Reading.** `GET /documents/{id}` returns `live_blocks`, the markdown each
+  marker stands for, rendered at that moment. The public view does the same.
+- **Editing.** The Edit button on a live panel opens the inventory's own form.
+- **Naming.** A live page is named after its device. A rename on any screen
+  follows through a `before_flush` listener; `PATCH` refuses another title.
+- **Searching.** Facts are not in the index, since they are not in the body.
+  The search route matches them against the devices of live pages.
+- **Leaving the app.** The zip export, a single download and the git backup
+  *expand* each marker: the facts follow it, closed by `<!-- /live:services -->`.
+  Every way in *collapses* them again, so a copy is never stored.
+- **History.** An old version shows today's facts in its live panels; what is
+  versioned is the text the user wrote.
+
+### Pages from before live facts
+
+They hold a copy, and keep working as described below until they are converted
+with **Make them live** (`POST /documents/make-live`, or
+`/documents/{id}/make-live` for one). Converting swaps each generated section
+for its marker. A line that differs from what the generator wrote is the user's
+and stays under the panel, and the page as it was goes to the history.
+
+---
+
+## The generated header (pages that hold a copy)
+
+`app/services/doc_template.py` wrote a device document from the facts of the
+day: addresses, hardware, one section per fingerprinted service, rack and zone
+placement, canvas neighbours, custom properties. Two things keep such a page
+from going stale silently:
 
 - `facts_snapshot` records the facts as they read at generation time, so the UI
-  can say *the device has changed* and list what.
+  can say *the device has changed* and offer **Update from device**.
 - `GET /api/v1/documents/blocks?block=…&device_id=…` renders any single block on
-  demand — that is what the editor's `/device`, `/services`, `/rack`… commands
-  insert. Regeneration is always one keystroke away, and never automatic.
+  demand.
 
 A section whose data is empty is still emitted, with an italic prompt: the
 document is a checklist of what has not been written yet. Sections that are
@@ -94,9 +123,20 @@ device changed since, `⏰` past its `review_every`.
 
 ## Editing
 
-Markdown source on the left, live preview on the right. Source rather than a
-rich editor on purpose: the body is exported verbatim, so what is typed is what
-the file holds.
+A visual editor (`frontend/src/documentation/editor/`, on Tiptap): the page is
+edited as it reads, with a toolbar, and markdown is never shown. The body is
+still stored as markdown, because search, history, links, export and the git
+backup all read it.
+
+- `extensions.ts` says how each kind of content is read from and written to
+  markdown. What has no form of its own, such as a comment, is carried through
+  untouched.
+- `markdown.ts` → `canEditVisually` guards every page. On opening it reads the
+  page in, writes it out and compares what the two mean. A page that would lose
+  something (a footnote, for one) opens in the plain text editor instead.
+- The frontmatter is kept to the byte. Title, tags, importance and review
+  interval are a form above the text.
+- A link picked from the list is written by id, so a rename never breaks it.
 
 **Saving is explicit** — Ctrl/Cmd+S or the Save button — matching the canvas
 rule that nothing persists on a timer. An unsaved body is mirrored to
@@ -105,7 +145,7 @@ save. On reopening, a draft taken against the version being opened is *offered*;
 a draft taken against an older version is discarded, because replaying it would
 revert a change made elsewhere.
 
-`/` at the start of a line opens the insert menu: the generated blocks above,
+In the plain text editor, `/` at the start of a line opens the insert menu: the generated blocks above,
 plus table, checklist, callout, wiki-link, date, image and PDF.
 
 **Media** — `/image` and `/pdf` open a file dialog; dropping a file on the

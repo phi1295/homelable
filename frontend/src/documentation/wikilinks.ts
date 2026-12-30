@@ -85,6 +85,12 @@ export interface LinkableDevice {
   label: string
 }
 
+/** What a link shows: the words it was given, else the name the page has now. */
+export function linkLabel(link: WikiLink, targetId: string | null, docs: LinkableDoc[]): string {
+  if (link.label !== link.key) return link.label
+  return docs.find((doc) => doc.id === targetId)?.title ?? link.label
+}
+
 /** Resolve a link to a document id, or null when nothing matches yet. */
 export function resolveWikiLink(
   link: WikiLink,

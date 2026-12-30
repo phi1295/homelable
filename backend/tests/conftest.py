@@ -120,3 +120,25 @@ def no_syncs():
             setattr(mock_settings, f"{kind}_sync_enabled", False)
 
     return apply
+
+
+@pytest.fixture
+def copied_pages(monkeypatch):
+    """New device pages hold a *copy* of the facts, as every page did before live facts.
+
+    Such pages stay in people's databases until they are converted, so drift and
+    update-from-device have to keep working on them.
+    """
+    from app.api.routes import documents as routes
+
+    scaffold = routes._scaffold_body
+
+    async def copied(db, doc, template_id):
+        await scaffold(db, doc, template_id)
+        if doc.device_id:
+            device = await db.get(routes.InventoryDevice, doc.device_id)
+            _, generated = await routes._generated_body(db, device)
+            routes._apply_body(doc, generated)
+            doc.baseline_body = generated
+
+    monkeypatch.setattr(routes, "_scaffold_body", copied)

@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.api.routes.documents import live_blocks_for
 from app.core.config import settings
 from app.db.database import get_db
 from app.db.models import Document, DocumentRevision
@@ -119,7 +120,9 @@ async def docsview_document(
     doc = await db.get(Document, document_id)
     if not doc:
         raise HTTPException(404, "Document not found")
-    return PublicDocumentResponse.model_validate(doc)
+    payload = PublicDocumentResponse.model_validate(doc)
+    payload.live_blocks = (await live_blocks_for(db, [doc])).get(doc.id, {})
+    return payload
 
 
 @router.get("/{document_id}/revisions", response_model=list[PublicRevisionSummary])

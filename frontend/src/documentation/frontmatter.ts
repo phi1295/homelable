@@ -75,6 +75,24 @@ export function withTags(body: string, tags: string[]): string {
   return `---\n${lines.join('\n')}\n---\n${(body ?? '').slice(match[0].length)}`
 }
 
+/**
+ * Set or, given an empty value, drop one plain entry of the block, leaving the
+ * other lines byte for byte as they were — for the reason `withTags` gives.
+ */
+export function withField(body: string, key: string, value: string): string {
+  const plain = /^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(value) && !/^(true|false|null|yes|no|on|off)$/i.test(value)
+  const line = `${key}: ${plain && Number.isNaN(Number(value)) ? value : JSON.stringify(value)}`
+  const match = BLOCK.exec(body ?? '')
+  if (!match) return value ? `---\n${line}\n---\n\n${body ?? ''}` : (body ?? '')
+  const lines = match[1].split('\n')
+  const at = lines.findIndex((entry) => entry.startsWith(`${key}:`))
+  if (at === -1) {
+    if (value) lines.push(line)
+  } else if (value) lines.splice(at, 1, line)
+  else lines.splice(at, 1)
+  return `---\n${lines.join('\n')}\n---\n${(body ?? '').slice(match[0].length)}`
+}
+
 /** Replace the frontmatter block, or add one when the body has none. */
 export function withFrontmatter(body: string, data: Record<string, unknown>): string {
   const block = `---\n${yaml.dump(data, { lineWidth: 120 }).trimEnd()}\n---\n`

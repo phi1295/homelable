@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,16 @@ async def index_document(db: AsyncSession, doc: Any) -> None:
             )
     except OperationalError as exc:
         _mark_unavailable(str(exc))
+
+
+def retitle(session: Session, doc_id: str, title: str) -> None:
+    """Keep the index in step with a rename made while the session flushes.
+
+    Only when the index is known to be there: a failed statement at this point
+    would take the rename down with it.
+    """
+    if _available is True:
+        session.execute(text("UPDATE documents_fts SET title = :t WHERE doc_id = :i"), {"t": title, "i": doc_id})
 
 
 async def unindex_document(db: AsyncSession, doc_id: str) -> None:

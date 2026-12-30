@@ -207,6 +207,10 @@ export interface DocsState {
   closeRevisionPreview: () => void
   restore: (id: string, revisionId: string) => Promise<void>
   regenerate: (id: string) => Promise<boolean>
+  /** Replace a page's copied facts with live ones, or every page's without an id. */
+  makeLive: (id?: string) => Promise<number | null>
+  /** Read the open page's facts again, leaving an edit in progress alone. */
+  refreshFacts: () => Promise<void>
 
   loadBacklinks: (id: string) => Promise<void>
   loadCoverage: () => Promise<void>
@@ -787,6 +791,39 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       set({ coverage: data })
     } catch {
       // Coverage is informational — a failure must not block the section.
+    }
+  },
+
+  makeLive: async (id) => {
+    try {
+      let converted = 1
+      if (id) await documentsApi.makeLive(id)
+      else converted = (await documentsApi.makeAllLive()).data.converted
+      await Promise.all([get().loadDocs(), get().refreshFacts(), get().loadCoverage()])
+      const open = get().openDoc
+      if (open && get().revisions.length > 0) await get().loadRevisions(open.id)
+      return converted
+    } catch {
+      return null
+    }
+  },
+
+  refreshFacts: async () => {
+    const id = get().openDoc?.id
+    if (!id || STANDALONE) return
+    try {
+      const { data } = await documentsApi.get(id)
+      set((state) => {
+        if (state.openDoc?.id !== id) return state
+        const docs = state.docs.map((d) => (d.id === id ? { ...d, title: data.title, slug: data.slug, live: data.live } : d))
+        // Mid-edit, only what the device owns moves; the text is still the user's.
+        if (state.draft !== null) {
+          return { docs, openDoc: { ...state.openDoc, title: data.title, slug: data.slug, live_blocks: data.live_blocks } }
+        }
+        return { docs, openDoc: data }
+      })
+    } catch {
+      // The page on screen is still readable; the next open reads it again.
     }
   },
 

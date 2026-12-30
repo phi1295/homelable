@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, BookOpen, ChevronDown, ChevronRight, FilePlus, FolderPlus, House, Link2, Search, X } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Archive, BookOpen, ChevronDown, ChevronRight, FilePlus, FolderPlus, House, Link2, Radio, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { docsviewApi, scanApi } from '@/api/client'
 import { DEMO } from '@/demo/mode'
 import { showDemoNotice } from '@/demo/store'
+import { InventoryDeviceModal } from '@/components/modals/InventoryDeviceModal'
 import { GitSyncButton } from '@/components/common/GitSyncButton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,7 +29,6 @@ import {
   filterTree,
 } from '../tree'
 import { GROUP_BY_LABELS, type GroupBy, type TreeLeaf, type UpdatePreview } from '../types'
-import { DocEditor } from './DocEditor'
 import { DocTreeGroups, DocTreeItem, type CreateInFolder, type TreeDnd } from './DocTree'
 import { DocViewer } from './DocViewer'
 import { MigrateNotesBanner } from './MigrateNotesBanner'
@@ -36,6 +36,9 @@ import { NewDocMenu } from './NewDocMenu'
 import { RegenerateDocModal } from './RegenerateDocModal'
 import { SetHomepageModal } from './SetHomepageModal'
 import { UpdateFromDeviceModal } from './UpdateFromDeviceModal'
+
+// Loaded on the first edit: reading a page should not wait for the editor.
+const VisualEditor = lazy(() => import('../editor/VisualEditor'))
 
 // The live demo is standalone too, but serves documents from the browser.
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true' && !DEMO
@@ -87,6 +90,8 @@ export function DocumentationView() {
     markReviewed,
     setTags,
     regenerate,
+    makeLive,
+    refreshFacts,
     revisions,
     revisionsLoading,
     revisionPreview,
@@ -122,6 +127,8 @@ export function DocumentationView() {
   const nodes = useCanvasStore((s) => s.nodes)
 
   const [devices, setDevices] = useState<InventoryEntry[]>([])
+  const [editingDevice, setEditingDevice] = useState<InventoryEntry | null>(null)
+  const [converting, setConverting] = useState(false)
   const [ranges, setRanges] = useState<string[]>([])
   const [libraryOpen, setLibraryOpen] = useState(true)
   const [regenerateOpen, setRegenerateOpen] = useState(false)
@@ -142,6 +149,8 @@ export function DocumentationView() {
   useEffect(() => {
     void loadDocs()
     void loadCoverage()
+    // The page may have stayed open while its device was edited on the canvas.
+    void refreshFacts()
     if (STANDALONE) return
     scanApi
       .pending()
@@ -154,7 +163,7 @@ export function DocumentationView() {
       .getConfig()
       .then((res) => setRanges(res.data.ranges ?? []))
       .catch(() => setRanges([]))
-  }, [loadDocs, loadCoverage])
+  }, [loadDocs, loadCoverage, refreshFacts])
 
   // `review_every` rides along on the summary, so the badge needs no bodies.
   const overdue = useMemo(
@@ -447,6 +456,21 @@ export function DocumentationView() {
     toast.success(created === 1 ? '1 note became a document' : `${created} notes became documents`)
   }, [loadDocs, scaffold])
 
+  const handleMakeLive = useCallback(async (id?: string) => {
+    setConverting(true)
+    const converted = await makeLive(id)
+    setConverting(false)
+    if (converted === null) toast.error('Could not make the facts live')
+    else toast.success(`${converted === 1 ? '1 page now shows' : `${converted} pages now show`} live facts. The old version is in the page history.`)
+  }, [makeLive])
+
+  // Live facts are edited in the device's own form, the same one the inventory uses.
+  const openDeviceId = openDoc?.device_id
+  const factsDevice = useMemo(() => devices.find((d) => d.id === openDeviceId) ?? null, [devices, openDeviceId])
+  const handleEditFacts = useMemo(() => (factsDevice ? () => setEditingDevice(factsDevice) : undefined), [factsDevice])
+
+  const copied = useMemo(() => docs.filter((d) => d.kind === 'device' && d.device_id && d.live === false).length, [docs])
+
   // The read-only link to this documentation, when DOCS_VIEW_KEY is set. The
   // key is admin-only — the app asks the server for it rather than being told
   // at build time — and with the feature off there is simply no button.
@@ -694,6 +718,25 @@ export function DocumentationView() {
           <MigrateNotesBanner count={coverage.notes_unmigrated} onMigrate={() => void handleMigrate()} />
         )}
 
+        {copied > 0 && draft === null && (
+          <div className="flex items-center gap-2 border-b border-border bg-primary/5 px-4 py-1.5 text-xs">
+            <Radio size={13} className="shrink-0 text-primary" />
+            <span>
+              {copied === 1 ? '1 device page holds' : `${copied} device pages hold`} a copy of facts that can go out of date.{' '}
+              <span className="text-muted-foreground">Everything you wrote is kept.</span>
+            </span>
+            <Button
+              size="xs"
+              variant="secondary"
+              className="ml-auto cursor-pointer"
+              disabled={converting}
+              onClick={() => void handleMakeLive()}
+            >
+              Make them live
+            </Button>
+          </div>
+        )}
+
         {loaded && !homepage && !homeBannerDismissed && (
           <div className="flex items-center gap-2 border-b border-border bg-primary/5 px-4 py-1.5 text-xs">
             <House size={13} className="shrink-0 text-primary" />
@@ -779,6 +822,8 @@ export function DocumentationView() {
             onSetTags={(tags) => void setTags(tags)}
             onSetIcon={(icon) => void setIcon(openDoc.id, icon)}
             onUpdateFromDevice={() => void handleUpdatePreview()}
+            onMakeLive={() => void handleMakeLive(openDoc.id)}
+            onEditFacts={handleEditFacts}
             onRegenerate={() => setRegenerateOpen(true)}
             onDownload={() => downloadDoc(openDoc)}
             onDelete={() => void handleDelete()}
@@ -797,8 +842,14 @@ export function DocumentationView() {
         )}
 
         {openDoc && draft !== null && (
-          <DocEditor
+          <Suspense fallback={<p className="p-6 text-xs text-muted-foreground">Opening the editor…</p>}>
+          <VisualEditor
+            key={openDoc.id}
             body={draft}
+            title={openDoc.title}
+            live={openDoc.live}
+            liveBlocks={openDoc.live_blocks}
+            onEditFacts={handleEditFacts}
             onChange={setDraft}
             onSave={() => void handleSave()}
             onCancel={cancelEdit}
@@ -809,8 +860,19 @@ export function DocumentationView() {
             docs={docs}
             devices={linkableDevices}
           />
+          </Suspense>
         )}
 
+        <InventoryDeviceModal
+          factsOnly
+          device={editingDevice}
+          onClose={() => setEditingDevice(null)}
+          onSaved={(saved) => {
+            setDevices((prev) => prev.map((d) => (d.id === saved.id ? saved : d)))
+            setEditingDevice(null)
+            void refreshFacts()
+          }}
+        />
         <RegenerateDocModal
           open={regenerateOpen && openDoc !== null}
           title={openDoc?.title ?? ''}

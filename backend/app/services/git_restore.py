@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
+from app.services.doc_live import collapse
 from app.services.doc_tree import parse_frontmatter
 from app.services.git_sync import (
     _MEDIA_NAME,
@@ -399,7 +400,8 @@ def _items(snap: Snapshot, category: str, sections: Snapshot) -> dict[str, tuple
         for doc in snap.documents.values():
             body = {
                 "kind": doc.kind,
-                "body": doc.body,
+                # Live facts are the device's to differ on, not the page's.
+                "body": collapse(doc.body),
                 "links": doc.links,
                 "meta": doc.meta if sections.has(CONTENT_DOCUMENTS_META) else None,
             }

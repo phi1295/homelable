@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Menu } from '@base-ui/react/menu'
-import { Clock, Download, Ellipsis, History, House, Link2, Pencil, Plus, RefreshCw, Star, Trash2, X } from 'lucide-react'
+import { Clock, Download, Ellipsis, History, House, Link2, Pencil, Plus, Radio, RefreshCw, Star, Trash2, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -53,6 +53,10 @@ interface Props {
   onSetHomepage?: () => void
   onMarkReviewed?: () => void
   onRegenerate?: () => void
+  /** Replaces this page's copied facts with live ones. */
+  onMakeLive?: () => void
+  /** Opens the device's own form, where live facts are edited. */
+  onEditFacts?: () => void
   /** Opens the update-from-device review for a drifted device document. */
   onUpdateFromDevice?: () => void
   /** Saves this document to disk as the `.md` file its body already is. */
@@ -98,6 +102,8 @@ export function DocViewer({
   onSetHomepage,
   onMarkReviewed,
   onUpdateFromDevice,
+  onMakeLive,
+  onEditFacts,
   onRegenerate,
   onDownload,
   onDelete,
@@ -205,6 +211,17 @@ export function DocViewer({
                   className="cursor-pointer gap-1.5 bg-[var(--status-online,#39d353)] text-[#0d1117] hover:bg-[var(--status-online,#39d353)]/90"
                 >
                   <RefreshCw size={13} /> Update from device
+                </Button>
+              )}
+              {doc.kind === 'device' && doc.live === false && doc.device_id && onMakeLive && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  title="Show this device's current facts instead of a copy. Everything you wrote is kept."
+                  onClick={onMakeLive}
+                  className="cursor-pointer gap-1.5"
+                >
+                  <Radio size={13} /> Make facts live
                 </Button>
               )}
             </>
@@ -378,6 +395,8 @@ export function DocViewer({
           // stops accepting clicks.
           onCreateFromLink={readOnly ? undefined : onCreateFromLink}
           onToggleTask={readOnly ? undefined : onToggleTask}
+          liveBlocks={doc.live_blocks}
+          onEditFacts={readOnly ? undefined : onEditFacts}
           className="w-full px-6 pb-6 pt-2 text-sm"
         />
 

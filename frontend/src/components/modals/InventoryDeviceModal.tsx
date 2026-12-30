@@ -68,9 +68,12 @@ export type { InventoryEntry } from '@/types'
 interface InventoryDeviceModalProps {
   device: InventoryEntry | null
   onClose: () => void
-  onApprove: (device: InventoryEntry) => void
-  onHide: (device: InventoryEntry) => void
-  onIgnore: (device: InventoryEntry) => void
+  onApprove?: (device: InventoryEntry) => void
+  onHide?: (device: InventoryEntry) => void
+  onIgnore?: (device: InventoryEntry) => void
+  /** Only the facts, opened ready to edit: no hide, delete or placing on a
+   *  canvas. What Documentation opens from a live panel. */
+  factsOnly?: boolean
   /** Called with the saved row after an edit, so the list can refresh in place. */
   onSaved?: (device: InventoryEntry) => void
   /** Called with the copy after a Duplicate, so the list can add it and point
@@ -293,7 +296,7 @@ function toRackModel(d: InventoryEntry): DeviceRackModel | null {
 const nullable = (v: string) => (v.trim() === '' ? null : v.trim())
 const numeric = (v: string) => (v.trim() === '' ? null : Number(v))
 
-export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgnore, onSaved, onDuplicated, onOpenDocumentation }: InventoryDeviceModalProps) {
+export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgnore, factsOnly = false, onSaved, onDuplicated, onOpenDocumentation }: InventoryDeviceModalProps) {
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState<EditForm>(() => (device ? toForm(device) : toForm({} as InventoryEntry)))
   const [properties, setProperties] = useState<NodeProperty[]>(device?.properties ?? [])
@@ -325,6 +328,8 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
   // must not be a dependency.
   const deviceRef = useRef(device)
   deviceRef.current = device
+  const factsOnlyRef = useRef(factsOnly)
+  factsOnlyRef.current = factsOnly
 
   // Reset the form whenever the modal is pointed at *another* device — the
   // component stays mounted across card clicks in the inventory grid.
@@ -342,7 +347,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
     setProperties(d.properties ?? [])
     setServices(d.services ?? [])
     setRackModel(toRackModel(d))
-    setEditing(editOnOpenRef.current === d.id)
+    setEditing(factsOnlyRef.current || editOnOpenRef.current === d.id)
     editOnOpenRef.current = null
     setSvcModal(null)
     setRescanRunId(null)
@@ -430,9 +435,9 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
 
   const set = <K extends keyof EditForm>(key: K, value: EditForm[K]) => setForm((f) => ({ ...f, [key]: value }))
 
-  const handleApprove = () => { onApprove(device) }
-  const handleHide = () => { onHide(device); onClose() }
-  const handleIgnore = () => { onIgnore(device); onClose() }
+  const handleApprove = () => { onApprove?.(device) }
+  const handleHide = () => { onHide?.(device); onClose() }
+  const handleIgnore = () => { onIgnore?.(device); onClose() }
 
   const handleDuplicate = async () => {
     if (!onDuplicated || duplicating) return
@@ -989,7 +994,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                 {saving ? 'Saving…' : 'Save'}
               </Button>
             </div>
-          ) : (
+          ) : factsOnly ? null : (
             <div className="flex items-center gap-2 shrink-0">
               <Button
                 size="sm"

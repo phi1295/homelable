@@ -305,12 +305,12 @@ describe('DocumentationView — update from device', () => {
       }),
     } as never)
     api.updateFromDevice.mockImplementationOnce(() => applying.promise)
-    api.get.mockResolvedValueOnce({ data: doc({ id: 'doc-2', title: 'Router', slug: 'router' }) } as never)
     const { toast } = await import('sonner')
 
     fireEvent.click(renderView())
     fireEvent.click(await screen.findByRole('button', { name: 'Update the document' }))
     await waitFor(() => expect(api.updateFromDevice).toHaveBeenCalledTimes(1))
+    api.get.mockResolvedValueOnce({ data: doc({ id: 'doc-2', title: 'Router', slug: 'router' }) } as never)
     await act(async () => {
       await useDocsStore.getState().open('doc-2')
     })

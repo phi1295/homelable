@@ -1,4 +1,5 @@
 import { documentsApi } from '@/api/client'
+import { expandLive } from './liveBlocks'
 import type { Doc } from './types'
 
 /**
@@ -36,9 +37,9 @@ export function downloadBlob(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url)
 }
 
-/** One document as the `.md` file it already is. */
-export function downloadDoc(doc: Pick<Doc, 'slug' | 'title' | 'body'>): void {
-  downloadBlob(new Blob([doc.body ?? ''], { type: 'text/markdown;charset=utf-8' }), docFilename(doc))
+/** One document as a `.md` file, with its live facts written out as they read now. */
+export function downloadDoc(doc: Pick<Doc, 'slug' | 'title' | 'body' | 'live_blocks'>): void {
+  downloadBlob(new Blob([expandLive(doc.body ?? '', doc.live_blocks)], { type: 'text/markdown;charset=utf-8' }), docFilename(doc))
 }
 
 /**

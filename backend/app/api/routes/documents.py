@@ -6,6 +6,7 @@ update-from-device, through the three-way merge of `doc_reconcile`.
 """
 
 import re
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -23,6 +24,7 @@ from app.schemas.documents import (
     DocumentResponse,
     DocumentSummary,
     DocumentUpdate,
+    MakeLiveResponse,
     ReconcileChange,
     ResolutionItem,
     RevisionResponse,
@@ -38,6 +40,7 @@ from app.schemas.documents import (
 from app.services import doc_backlinks, doc_search
 from app.services.design_order import LIST_ORDER
 from app.services.doc_export import ExportDoc, build_zip
+from app.services.doc_live import collapse, expand, is_live, make_live, render_live_blocks, render_live_document
 from app.services.doc_reconcile import (
     Resolution,
     Result,
@@ -48,6 +51,7 @@ from app.services.doc_template import (
     BLOCKS,
     TEMPLATE_DEVICE,
     TEMPLATE_HOMEPAGE,
+    device_name,
     facts_snapshot,
     render_block,
     render_device_document,
@@ -94,6 +98,7 @@ def _parse_interval(raw: Any) -> timedelta | None:
 
 def _apply_body(doc: Document, body: str) -> None:
     """Store a body and refresh the frontmatter/tags cache derived from it."""
+    body = collapse(body)
     doc.body = body
     frontmatter = parse_frontmatter(body)
     doc.frontmatter = frontmatter
@@ -104,6 +109,8 @@ async def _adopt_frontmatter_title(db: AsyncSession, doc: Document) -> None:
     """Take the title from the frontmatter, the only place a document is named."""
     front = doc.frontmatter if isinstance(doc.frontmatter, dict) else {}
     title = front.get("title")
+    if doc.device_id and is_live(doc.body):
+        return  # named by its device
     if not isinstance(title, str) or not title.strip() or title.strip() == doc.title:
         return
     doc.title = title.strip()
@@ -223,10 +230,10 @@ async def _scaffold_body(db: AsyncSession, doc: Document, template_id: str | Non
     if doc.device_id:
         device = await db.get(InventoryDevice, doc.device_id)
         if device is not None:
-            context = await _device_context(db, doc.device_id)
-            generated = render_device_document(device, **context)
-            _apply_body(doc, generated)
-            doc.baseline_body = generated
+            _apply_body(doc, render_live_document(device, created=_now().date().isoformat()))
+            doc.title = device_name(device)
+            doc.slug = await unique_slug(db, doc.title, parent_id=doc.parent_id, exclude_id=doc.id)
+            doc.baseline_body = None
             doc.facts_snapshot = facts_snapshot(device)
             doc.facts_synced_at = _now()
             doc.template_id = TEMPLATE_DEVICE
@@ -259,7 +266,7 @@ async def _drifted_ids(
     candidates = [
         (doc, device)
         for doc, device in pairs
-        if doc.device_id and doc.facts_snapshot and device is not None
+        if doc.device_id and doc.facts_snapshot and device is not None and not is_live(doc.body)
         and doc.facts_snapshot != facts_snapshot(device)
     ]
     contexts = await _device_contexts(db, [device.id for _, device in candidates])
@@ -286,6 +293,7 @@ async def _devices_for(db: AsyncSession, docs: list[Document]) -> dict[str, Inve
 def _summary(doc: Document, drifted: bool) -> DocumentSummary:
     payload = DocumentSummary.model_validate(doc)
     payload.drifted = drifted
+    payload.live = is_live(doc.body)
     return payload
 
 
@@ -294,7 +302,24 @@ async def _response(db: AsyncSession, doc: Document) -> DocumentResponse:
     payload = DocumentResponse.model_validate(doc)
     device = await db.get(InventoryDevice, doc.device_id) if doc.device_id else None
     payload.drifted = doc.id in await _drifted_ids(db, [(doc, device)])
+    payload.live = is_live(doc.body)
+    payload.live_blocks = (await live_blocks_for(db, [doc])).get(doc.id, {})
     return payload
+
+
+async def live_blocks_for(db: AsyncSession, docs: Sequence[Document]) -> dict[str, dict[str, str]]:
+    """The current facts behind each document's live markers, by document id."""
+    wanted = {doc.device_id: doc for doc in docs if doc.device_id and is_live(doc.body)}
+    if not wanted:
+        return {}
+    devices = (
+        await db.execute(select(InventoryDevice).where(InventoryDevice.id.in_(wanted)))
+    ).scalars().all()
+    contexts = await _device_contexts(db, [device.id for device in devices])
+    return {
+        wanted[device.id].id: render_live_blocks(wanted[device.id].body or "", device, contexts[device.id])
+        for device in devices
+    }
 
 
 def _sync_snapshot(doc: Document) -> dict[str, Any] | None:
@@ -438,8 +463,6 @@ async def search_documents(
     _: str = Depends(get_current_user),
 ) -> SearchResponse:
     engine, rows = await doc_search.search(db, q, limit)
-    if not rows:
-        return SearchResponse(engine=engine, hits=[])
     docs = {
         d.id: d
         for d in (
@@ -457,7 +480,32 @@ async def search_documents(
         for row in rows
         if row["doc_id"] in docs
     ]
+    hits += await _fact_hits(db, q, {hit.doc_id for hit in hits}, limit - len(hits))
     return SearchResponse(engine=engine, hits=hits)
+
+
+async def _fact_hits(db: AsyncSession, q: str, seen: set[str], room: int) -> list[SearchHit]:
+    """Live pages whose *facts* match: those are shown on the page but not stored in it."""
+    terms = [term.strip('"').lower() for term in q.split() if term.strip('"')]
+    if room <= 0 or not terms:
+        return []
+    docs = [
+        doc
+        for doc in (
+            await db.execute(select(Document).where(Document.device_id.is_not(None)).order_by(Document.title))
+        ).scalars().all()
+        if doc.id not in seen and is_live(doc.body)
+    ]
+    blocks = await live_blocks_for(db, docs)
+    hits: list[SearchHit] = []
+    for doc in docs:
+        lines = [line for text in blocks.get(doc.id, {}).values() for line in text.splitlines()]
+        if not all(term in "\n".join(lines).lower() for term in terms):
+            continue
+        line = next(line for line in lines if terms[0] in line.lower())
+        snippet = " · ".join(part.strip() for part in line.strip("| ").split("|") if part.strip())
+        hits.append(SearchHit(doc_id=doc.id, title=doc.title, kind=doc.kind, snippet=snippet, device_id=doc.device_id))
+    return hits[:room]
 
 
 @router.get("/blocks", response_model=dict)
@@ -487,6 +535,7 @@ async def export_documents(
     Declared above `/{document_id}` so "export" is not read as an id.
     """
     docs = (await db.execute(select(Document))).scalars().all()
+    blocks = await live_blocks_for(db, docs)
     archive = build_zip(
         [
             ExportDoc(
@@ -495,7 +544,7 @@ async def export_documents(
                 title=doc.title,
                 slug=doc.slug,
                 parent_id=doc.parent_id,
-                body=doc.body or "",
+                body=expand(doc.body or "", blocks.get(doc.id, {})),
             )
             for doc in docs
         ]
@@ -705,6 +754,8 @@ async def update_document(
         # An explicit title in the same request still wins: it is applied below.
         await _adopt_frontmatter_title(db, doc)
 
+    if sent.get("title") and doc.device_id and is_live(doc.body) and sent["title"] != doc.title:
+        raise HTTPException(400, "This page is named after its device — rename the device instead")
     if "title" in sent and sent["title"]:
         doc.title = sent["title"]
         doc.slug = await unique_slug(db, doc.title, parent_id=doc.parent_id, exclude_id=doc.id)
@@ -739,6 +790,61 @@ async def update_document(
     await doc_search.index_document(db, doc)
     await db.commit()
     await db.refresh(doc)
+    return await _response(db, doc)
+
+
+async def _make_live(db: AsyncSession, doc: Document, device: InventoryDevice) -> None:
+    """Swap a page's copied facts for live ones. The page as it was goes to history."""
+    _, generated = await _generated_body(db, device)
+    body = make_live(
+        doc.body or "", baseline=doc.baseline_body, generated=generated, title=doc.title, notes=device.notes
+    )
+    await _record_revision(db, doc, "sync")
+    _apply_body(doc, body)
+    if doc.title != device_name(device):
+        doc.title = device_name(device)
+        doc.slug = await unique_slug(db, doc.title, parent_id=doc.parent_id, exclude_id=doc.id)
+    doc.baseline_body = None
+    doc.facts_snapshot = facts_snapshot(device)
+    doc.facts_synced_at = _now()
+    await db.flush()
+    await doc_search.index_document(db, doc)
+
+
+@router.post("/make-live", response_model=MakeLiveResponse)
+async def make_all_live(
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(get_current_user),
+) -> MakeLiveResponse:
+    """Convert every device page that still holds a copy of its device's facts."""
+    rows = (
+        await db.execute(
+            select(Document, InventoryDevice).join(InventoryDevice, Document.device_id == InventoryDevice.id)
+        )
+    ).tuples().all()
+    pending = [(doc, device) for doc, device in rows if not is_live(doc.body)]
+    for doc, device in pending:
+        await _make_live(db, doc, device)
+    await db.commit()
+    return MakeLiveResponse(converted=len(pending))
+
+
+@router.post("/{document_id}/make-live", response_model=DocumentResponse)
+async def make_document_live(
+    document_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(get_current_user),
+) -> DocumentResponse:
+    doc = await db.get(Document, document_id)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    device = await db.get(InventoryDevice, doc.device_id) if doc.device_id else None
+    if device is None:
+        raise HTTPException(400, "This document has no device to read facts from")
+    if not is_live(doc.body):
+        await _make_live(db, doc, device)
+        await db.commit()
+        await db.refresh(doc)
     return await _response(db, doc)
 
 
@@ -808,6 +914,8 @@ async def preview_device_update(
     device = await db.get(InventoryDevice, doc.device_id) if doc.device_id else None
     if device is None:
         raise HTTPException(400, "This document has no device to update from")
+    if is_live(doc.body):
+        raise HTTPException(400, "This page already shows the device's live facts")
     context, generated = await _generated_body(db, device)
     result = await _reconcile_document(
         doc, body.resolutions, generated=generated, snapshot=_sync_snapshot(doc)
@@ -836,6 +944,8 @@ async def apply_device_update(
     device = await db.get(InventoryDevice, doc.device_id) if doc.device_id else None
     if device is None:
         raise HTTPException(400, "This document has no device to update from")
+    if is_live(doc.body):
+        raise HTTPException(400, "This page already shows the device's live facts")
 
     context, generated = await _generated_body(db, device)
     expected = preview_id(
@@ -902,15 +1012,13 @@ async def scaffold_documents(
         if body.only_with_notes and not (device.notes or "").strip():
             skipped += 1
             continue
-        context = await _device_context(db, device.id)
-        generated = render_device_document(device, **context)
+        generated = render_live_document(device, created=_now().date().isoformat())
         doc = Document(
             kind="device",
             title=device.label or device.friendly_name or device.hostname or device.ip or "device",
             slug="",
             device_id=device.id,
             template_id=TEMPLATE_DEVICE,
-            baseline_body=generated,
             facts_snapshot=facts_snapshot(device),
             facts_synced_at=_now(),
         )
@@ -932,7 +1040,7 @@ async def scaffold_documents(
     await db.commit()
     for doc in created:
         await db.refresh(doc)
-    return ScaffoldResponse(created=[DocumentSummary.model_validate(d) for d in created], skipped=skipped)
+    return ScaffoldResponse(created=[_summary(d, False) for d in created], skipped=skipped)
 
 
 @router.delete("/{document_id}", status_code=204)

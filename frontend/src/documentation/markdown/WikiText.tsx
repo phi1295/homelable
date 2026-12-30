@@ -1,6 +1,6 @@
 import { Children, isValidElement, type ReactNode } from 'react'
 
-import { resolveWikiLink, splitWikiLinks, type LinkableDevice, type LinkableDoc } from '../wikilinks'
+import { linkLabel, resolveWikiLink, splitWikiLinks, type LinkableDevice, type LinkableDoc } from '../wikilinks'
 
 /**
  * Rewrites `[[…]]` inside already-rendered markdown children.
@@ -51,7 +51,7 @@ export function WikiText({ children, docs, devices, onOpenDoc, onCreate }: Props
               onClick={() => onOpenDoc?.(targetId)}
               className="cursor-pointer rounded bg-primary/10 px-1 text-primary hover:bg-primary/20"
             >
-              {segment.link.label}
+              {linkLabel(segment.link, targetId, docs)}
             </button>
           )
         })

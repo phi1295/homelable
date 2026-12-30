@@ -7,6 +7,7 @@ document that outlives the device it describes.
 
 import uuid
 
+import pytest
 from httpx import AsyncClient
 
 
@@ -163,9 +164,12 @@ async def test_a_device_document_is_scaffolded_from_the_live_facts(client: Async
         client, headers, hostname="nas-01.lan", vendor="Synology", notes="Holds the backups."
     )
     doc = await _create(client, headers, title="nas-01", kind="device", device_id=device["id"])
-    assert "| Hostname | nas-01.lan |" in doc["body"]
-    assert "| IP | 192.168.1.20 |" in doc["body"]
-    assert "Holds the backups." in doc["body"]
+    facts = doc["live_blocks"]["device-info"]
+    assert "| Hostname | nas-01.lan |" in facts
+    assert "| IP | 192.168.1.20 |" in facts
+    # Shown on the page, never copied into it.
+    assert "192.168.1.20" not in doc["body"]
+    assert doc["live_blocks"]["notes"] == "Holds the backups."
     assert doc["facts_snapshot"]["ip"] == "192.168.1.20"
     assert doc["facts_synced_at"] is not None
 
@@ -216,8 +220,8 @@ async def test_a_device_document_records_its_zone_and_neighbours(client: AsyncCl
     )
 
     doc = await _create(client, headers, title="nas-01", kind="device", device_id=device["id"])
-    assert "Zone **Garage**." in doc["body"]
-    assert "`switch-core`" in doc["body"]
+    assert "Zone **Garage**." in doc["live_blocks"]["rack"]
+    assert "switch-core" in doc["live_blocks"]["network"]
 
 
 async def test_a_text_annotation_is_never_read_as_a_zone(client: AsyncClient, headers: dict):
@@ -294,7 +298,7 @@ async def test_a_zone_above_a_text_annotation_still_names_the_device(client: Asy
     assert node.json()["device_id"] == device["id"], node.text
 
     doc = await _create(client, headers, title="nas-01", kind="device", device_id=device["id"])
-    assert "Zone **Garage**." in doc["body"]
+    assert "Zone **Garage**." in doc["live_blocks"]["rack"]
 
 
 # ── blocks ──────────────────────────────────────────────────────────────────
@@ -473,6 +477,7 @@ async def test_a_device_document_does_not_live_in_the_library_tree(client: Async
     assert res.status_code == 400
 
 
+@pytest.mark.usefixtures("copied_pages")
 async def test_resyncing_facts_clears_the_drift_without_touching_the_body(client: AsyncClient, headers: dict):
     device = await _device(client, headers)
     doc = await _create(client, headers, title="nas", kind="device", device_id=device["id"])
@@ -495,6 +500,7 @@ async def test_a_fresh_device_document_has_not_drifted(client: AsyncClient, head
     assert read["drifted"] is False
 
 
+@pytest.mark.usefixtures("copied_pages")
 async def test_changing_the_device_marks_the_document_drifted(client: AsyncClient, headers: dict):
     device = await _device(client, headers)
     doc = await _create(client, headers, title="nas-01", kind="device", device_id=device["id"])
@@ -505,6 +511,7 @@ async def test_changing_the_device_marks_the_document_drifted(client: AsyncClien
     assert read["drifted"] is True
 
 
+@pytest.mark.usefixtures("copied_pages")
 async def test_a_property_edit_alone_marks_the_document_drifted(client: AsyncClient, headers: dict):
     device = await _device(client, headers)
     doc = await _create(client, headers, title="nas-01", kind="device", device_id=device["id"])
@@ -546,6 +553,7 @@ async def test_regenerating_clears_the_drift(client: AsyncClient, headers: dict)
     assert res.json()["drifted"] is False
 
 
+@pytest.mark.usefixtures("copied_pages")
 async def test_the_listing_carries_the_drift_flag_for_the_tree_badge(
     client: AsyncClient, headers: dict
 ):
@@ -686,7 +694,7 @@ async def test_regenerating_a_device_document_rebuilds_it_from_the_facts(
     assert res.status_code == 200, res.text
     body = res.json()
     assert "everything I wrote" not in body["body"]
-    assert "192.168.1.20" in body["body"]
+    assert "192.168.1.20" in body["live_blocks"]["device-info"]
     # A regenerated document is only the template again, as it was on day one.
     assert body["edited_at"] is None
     assert body["template_id"] == "device"
@@ -700,7 +708,7 @@ async def test_regenerating_reads_the_devices_current_facts(client: AsyncClient,
     )
 
     res = await client.post(f"/api/v1/documents/{doc['id']}/regenerate", headers=headers)
-    assert "192.168.1.99" in res.json()["body"]
+    assert "192.168.1.99" in res.json()["live_blocks"]["device-info"]
     # Regenerating documents the device as it is now, so the drift is gone.
     assert res.json()["facts_snapshot"]["ip"] == "192.168.1.99"
 
@@ -774,6 +782,8 @@ async def test_deleting_a_device_orphans_its_document_but_keeps_the_body(client:
     assert after["device_id"] is None
     assert after["title"] == "nas-01"
     assert "Holds the backups." in after["body"]
+    # Its facts have nowhere left to be read from, so the page keeps the last ones.
+    assert "192.168.1.20" in after["body"] and "live:" not in after["body"]
 
 
 async def test_listing_filters_orphaned_documents(client: AsyncClient, headers: dict):
@@ -908,6 +918,7 @@ async def test_coverage_counts_what_is_missing_and_unmigrated(client: AsyncClien
     assert after["header_only"] == 2
 
 
+@pytest.mark.usefixtures("copied_pages")
 async def test_coverage_reports_a_document_that_has_drifted(client: AsyncClient, headers: dict):
     device = await _device(client, headers)
     await _create(client, headers, title="nas", kind="device", device_id=device["id"])

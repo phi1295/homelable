@@ -41,6 +41,7 @@ from app.db.models import (
 from app.schemas.canvas import EdgeSave, NodeSave
 from app.schemas.racks import RackSaveRequest
 from app.services.doc_links import unlink_documents
+from app.services.doc_live import collapse
 from app.services.doc_search import index_document, unindex_document
 from app.services.doc_tree import REVISION_LIMIT, parse_frontmatter, tags_from
 from app.services.git_restore import (
@@ -459,7 +460,9 @@ class _Writer:
 
     async def _write_document(self, doc: DocSnap) -> None:
         existing = await self.db.get(Document, doc.id)
-        values: dict[str, Any] = {"id": doc.id, "kind": doc.kind, "body": doc.body, **doc.links}
+        # The backup spells live facts out so its files read alone; they are not stored.
+        body = collapse(doc.body)
+        values: dict[str, Any] = {"id": doc.id, "kind": doc.kind, "body": body, **doc.links}
         if doc.meta is not None:
             values.update(_columns(Document, {k: v for k, v in doc.meta.items() if k not in ("id", "body")}))
         else:
@@ -468,7 +471,7 @@ class _Writer:
             values.update(frontmatter=frontmatter, tags=tags_from(frontmatter))
             if existing is None:
                 values.update(title=doc.title, slug=derived_slug(doc.path))
-        if existing is not None and existing.body != doc.body:
+        if existing is not None and existing.body != body:
             # What the restore replaces stays one click away in the history.
             self.db.add(
                 DocumentRevision(document_id=doc.id, title=existing.title, body=existing.body, reason="restore")

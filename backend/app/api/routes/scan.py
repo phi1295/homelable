@@ -30,7 +30,7 @@ from app.services import device_approval
 from app.services.canvas_presence import with_canvas_counts
 from app.services.device_merge import merge_devices
 from app.services.discovery_sources import add_source
-from app.services.doc_links import unlink_documents
+from app.services.doc_links import freeze_live_documents, unlink_documents
 from app.services.inventory_sync import find_device_for, ip_tokens, merge_properties, merge_services
 from app.services.mac_utils import normalize_mac
 from app.services.node_dedupe import find_duplicate_node
@@ -430,6 +430,7 @@ async def clear_pending(
     clearable = (InventoryDevice.status == "pending") & InventoryDevice.id.not_in(mounted)
     # By subquery: the UPDATE takes the write lock, so it unlinks exactly what the DELETE removes.
     pending = select(InventoryDevice.id).where(clearable)
+    await freeze_live_documents(db, (await db.execute(pending)).scalars().all())
     await db.execute(
         sa_update(Document).where(Document.device_id.in_(pending)).values(device_id=None)
     )

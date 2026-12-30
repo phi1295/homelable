@@ -589,6 +589,9 @@ export const documentsApi = {
     api.get<import('@/documentation/types').DocBacklink[]>(`/documents/${id}/backlinks`),
   regenerate: (id: string) =>
     api.post<import('@/documentation/types').Doc>(`/documents/${id}/regenerate`),
+  makeLive: (id: string) =>
+    api.post<import('@/documentation/types').Doc>(`/documents/${id}/make-live`),
+  makeAllLive: () => api.post<{ converted: number }>('/documents/make-live'),
   updatePreview: (
     id: string,
     resolutions: import('@/documentation/types').ResolutionItem[] = [],

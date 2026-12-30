@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Document, InventoryDevice, InventoryDeviceLink, Node, RackDevice
 from app.services.discovery_sources import add_source
+from app.services.doc_links import freeze_live_documents
 from app.services.inventory_sync import (
     VIEW_LISTS,
     ip_tokens,
@@ -118,9 +119,12 @@ async def _merge_documents(db: AsyncSession, winner: InventoryDevice, loser_ids:
     has_own = (
         await db.execute(select(Document.id).where(Document.device_id == winner.id).limit(1))
     ).scalar_one_or_none()
+    kept = docs[0] if has_own is None else None
+    # The others lose the device their live facts come from: write the last ones in.
+    await freeze_live_documents(db, [doc.device_id for doc in docs if doc is not kept and doc.device_id])
     orphaned = 0
-    for i, doc in enumerate(docs):
-        if i == 0 and has_own is None:
+    for doc in docs:
+        if doc is kept:
             doc.device_id = winner.id
             continue
         doc.device_id = None

@@ -5,6 +5,18 @@ All notable changes to **Homelable** are documented here.
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - live-docs branch
+
+### Features
+
+- Device pages show their facts live from the inventory instead of holding a copy. Existing pages convert with one click and keep everything written in them.
+- A visual editor for documents: a toolbar and the finished page, no markdown.
+
+### Fixes
+
+- Checklist boxes on a finished page can be ticked.
+- Hidden comments no longer print on the page, and note boxes are drawn as boxes.
+
 ## [4.0.0] - 2026-12-21
 
 ### Features

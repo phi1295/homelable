@@ -32,6 +32,8 @@ export interface DocumentSummary {
    * Decided by the server — the snapshot is its shape, not the inventory's.
    */
   drifted?: boolean
+  /** The page shows its device's facts live instead of holding a copy. */
+  live?: boolean
   reviewed_at?: string | null
   edited_at?: string | null
   facts_synced_at?: string | null
@@ -41,6 +43,8 @@ export interface DocumentSummary {
 
 export interface Doc extends DocumentSummary {
   body: string
+  /** The current facts, as markdown, for each live marker in the body. */
+  live_blocks?: Record<string, string>
   facts_snapshot?: Record<string, unknown> | null
 }
 
