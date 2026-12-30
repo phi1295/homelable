@@ -2,7 +2,7 @@ import axios from 'axios'
 import { API_BASE_URL } from '@/utils/basePath'
 import { useAuthStore } from '@/stores/authStore'
 import type { AuthMode, AuthUser } from '@/stores/authStore'
-import type { InventoryEntry } from '@/types'
+import type { InventoryEntry, ServiceInfo } from '@/types'
 import type { ImporterKey } from '@/utils/importers'
 import { DEMO } from '@/demo/mode'
 import { demoAdapter } from '@/demo/apiGuard'
@@ -561,7 +561,25 @@ export interface DiscoveredLinksData {
   sources: string[]
 }
 
+export const directoryApi = {
+  /** Ask the machine Homelable runs on what it runs now. */
+  refresh: () => api.post<{ available: boolean; changed: number; error: string | null }>('/directory/refresh'),
+}
+
+/** The page of links to every site. Opens without signing in. */
+export const DIRECTORY_URL = `${API_BASE_URL}/directory`
+
 export const documentsApi = {
+  /** The page of one service, written first if it has none. */
+  forService: (deviceId: string, service: Partial<ServiceInfo>) =>
+    api.post<import('@/documentation/types').Doc>('/documents/for-service', {
+      device_id: deviceId,
+      port: service.port ?? null,
+      protocol: service.protocol ?? null,
+      host: service.host ?? null,
+      path: service.path ?? null,
+      service_name: service.service_name ?? '',
+    }),
   list: (params?: { kind?: string; parent_id?: string; device_id?: string; tag?: string }) =>
     api.get<import('@/documentation/types').DocumentSummary[]>('/documents', { params }),
   get: (id: string) => api.get<import('@/documentation/types').Doc>(`/documents/${id}`),

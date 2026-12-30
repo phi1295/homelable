@@ -187,6 +187,14 @@ class Settings(BaseSettings):
 
     # Listen for the names devices announce when they join the network. Env-only.
     dhcp_listener_enabled: bool = False
+
+    # The page of links to every site, open without signing in. Env-only.
+    directory_enabled: bool = True
+    # A .local name this machine answers to for it, e.g. "directory.local". Empty announces nothing.
+    directory_name: str = ""
+    # Where the helper that lists this machine's own services answers (scripts/host-services).
+    host_services_socket: str = "/run/homelable-host-services.sock"
+
     status_checker_interval: int = 60
     # Master switch: off sends no probes at all. Env-only, so the UI cannot re-enable it.
     status_checker_enabled: bool = True

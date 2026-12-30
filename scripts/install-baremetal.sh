@@ -278,7 +278,32 @@ $listener_capability
 WantedBy=multi-user.target
 EOF
 
+# The read-only helper that lists this machine's own services when Homelable asks.
+# It runs as root, so it lives where only root can change it, not in $INSTALL_DIR.
+HELPER_SRC="$INSTALL_DIR/scripts/host-services"
+HELPER_SOCKET="homelable-host-services.socket"
+if [[ "${SKIP_HOST_SERVICES:-0}" == "1" ]]; then
+  if [[ -f "/etc/systemd/system/$HELPER_SOCKET" ]]; then
+    log "Removing the host services helper"
+    systemctl disable --now "$HELPER_SOCKET" || true
+    rm -f "/etc/systemd/system/$HELPER_SOCKET" /etc/systemd/system/homelable-host-services@.service \
+      /usr/local/lib/homelable/host-services.py
+  fi
+else
+  log "Installing the host services helper"
+  install -d -o root -g root -m 755 /usr/local/lib/homelable
+  install -o root -g root -m 755 "$HELPER_SRC/host-services.py" /usr/local/lib/homelable/host-services.py
+  install -o root -g root -m 644 "$HELPER_SRC/homelable-host-services@.service" /etc/systemd/system/
+  sed "s/^SocketUser=.*/SocketUser=$SERVICE_USER/" "$HELPER_SRC/$HELPER_SOCKET" >"/etc/systemd/system/$HELPER_SOCKET"
+  chmod 644 "/etc/systemd/system/$HELPER_SOCKET"
+fi
+
 systemctl daemon-reload
+if [[ "${SKIP_HOST_SERVICES:-0}" != "1" ]]; then
+  systemctl enable "$HELPER_SOCKET"
+  # Homelable works without it, so a problem here does not stop the install.
+  systemctl restart "$HELPER_SOCKET" || warn "The host services helper did not start: systemctl status $HELPER_SOCKET"
+fi
 systemctl enable --now "$SERVICE_NAME"
 systemctl restart "$SERVICE_NAME"
 

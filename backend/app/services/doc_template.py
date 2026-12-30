@@ -109,6 +109,8 @@ def service_url(service: dict[str, Any], host: str | None) -> str | None:
     (it usually names a reverse proxy), and UDP and SSH have no browser URL.
     """
     override = (service.get("host") or "").strip()
+    if not override and (service.get("local") or (service.get("unit") and not service.get("port"))):
+        return None  # answers only on the machine itself, or not at all
     effective_host = override or host
     if not effective_host or service.get("protocol") == "udp":
         return None
@@ -128,6 +130,8 @@ def service_url(service: dict[str, Any], host: str | None) -> str | None:
         return None
 
     name = (service.get("service_name") or "").lower()
+    if scheme is None and not override and service.get("scheme") in ("http", "https"):
+        scheme = service["scheme"]
     if scheme is None:
         secure = any(token in name for token in ("https", "ssl", "tls")) or port in (443, 8443)
         scheme = "https" if secure else "http"

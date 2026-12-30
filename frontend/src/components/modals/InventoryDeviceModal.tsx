@@ -20,6 +20,7 @@ import {
   Check,
   Copy,
   CopyPlus,
+  ExternalLink,
   Factory,
   Fingerprint,
   HeartPulse,
@@ -58,6 +59,7 @@ import { isRackDevice, orderedSources, SOURCE_META } from '@/utils/deviceSources
 import { announcedNames, NAME_SOURCES } from '@/utils/deviceNames'
 import { DEVICE_TYPE_GROUPS } from '@/utils/nodeTypeGroups'
 import { formatRelative, formatTimestamp } from '@/utils/timeFormat'
+import { getServiceUrl } from '@/utils/serviceUrl'
 import { countPorts } from '@/utils/portSpec'
 import { serviceToForm, type ServiceFormData, type ServiceSubmitData } from '@/utils/serviceForm'
 import { NODE_TYPE_LABELS, type CheckMethod, type DeviceStatus, type InventoryEntry, type NodeProperty, type NodeType, type ServiceInfo } from '@/types'
@@ -83,6 +85,8 @@ interface InventoryDeviceModalProps {
   /** Opens the Documentation section on this device, writing the document
    *  first if it has none. Absent wherever there is no backend. */
   onOpenDocumentation?: (deviceId: string, label: string) => void
+  /** Opens one service's own page in Documentation, written first if needed. */
+  onOpenServicePage?: (deviceId: string, service: ServiceInfo) => void
 }
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -299,7 +303,7 @@ function toRackModel(d: InventoryEntry): DeviceRackModel | null {
 const nullable = (v: string) => (v.trim() === '' ? null : v.trim())
 const numeric = (v: string) => (v.trim() === '' ? null : Number(v))
 
-export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgnore, factsOnly = false, onSaved, onDuplicated, onOpenDocumentation }: InventoryDeviceModalProps) {
+export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgnore, factsOnly = false, onSaved, onDuplicated, onOpenDocumentation, onOpenServicePage }: InventoryDeviceModalProps) {
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState<EditForm>(() => (device ? toForm(device) : toForm({} as InventoryEntry)))
   const [properties, setProperties] = useState<NodeProperty[]>(device?.properties ?? [])
@@ -420,6 +424,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
 
   if (!device) return null
 
+  const serviceLink = (svc: ServiceInfo) => getServiceUrl(svc, device.ip ?? device.hostname ?? undefined)
   const announced = announcedNames(device.announced_names)
   const history = (device.name_history ?? []).filter((h) => h.old)
   const resolvedType = (device.type ?? device.suggested_type ?? 'generic') as NodeType
@@ -497,9 +502,12 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
       ...(data.port != null ? { port: data.port } : {}),
       protocol: data.protocol,
       service_name: data.service_name,
-      ...(data.path ? { path: data.path } : {}),
-      ...(data.host ? { host: data.host } : {}),
-      ...(data.icon ? { icon: data.icon } : {}),
+      // Set even when empty: on an edit, that is how a field is cleared.
+      path: data.path,
+      host: data.host,
+      icon: data.icon,
+      description: data.description,
+      directory: data.directory,
     }
     setServices((prev) =>
       svcModal?.index == null ? [...prev, svc] : prev.map((s, i) => (i === svcModal.index ? { ...s, ...svc } : s))
@@ -925,12 +933,42 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                             />
                             <span className="font-mono text-primary w-10 shrink-0">{svc.port}</span>
                             <span className="text-muted-foreground w-8 shrink-0">{svc.protocol}</span>
-                            <span className="text-foreground truncate">{svc.service_name}</span>
-                            {svc.category && (
-                              <span className="ml-auto text-[10px] shrink-0" style={{ color: categoryColor(svc.category) }}>
-                                {svc.category}
-                              </span>
-                            )}
+                            <span className="text-foreground truncate" title={svc.description}>{svc.service_name}</span>
+                            <span className="ml-auto flex items-center gap-2 shrink-0">
+                              {svc.state && svc.state !== 'running' ? (
+                                <span className={`text-[10px] ${svc.state === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>
+                                  {svc.state}
+                                </span>
+                              ) : (
+                                svc.category && (
+                                  <span className="text-[10px]" style={{ color: categoryColor(svc.category) }}>
+                                    {svc.category}
+                                  </span>
+                                )
+                              )}
+                              {serviceLink(svc) && (
+                                <a
+                                  href={serviceLink(svc) ?? undefined}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  aria-label={`Open ${svc.service_name}`}
+                                  title="Open it"
+                                  className="text-muted-foreground hover:text-primary"
+                                >
+                                  <ExternalLink size={11} />
+                                </a>
+                              )}
+                              {onOpenServicePage && (
+                                <button
+                                  onClick={() => onOpenServicePage(device.id, svc)}
+                                  aria-label={`Page of ${svc.service_name}`}
+                                  title="Its page in Documentation"
+                                  className="text-muted-foreground hover:text-primary cursor-pointer"
+                                >
+                                  <BookOpen size={11} />
+                                </button>
+                              )}
+                            </span>
                           </div>
                         ))}
                       </div>

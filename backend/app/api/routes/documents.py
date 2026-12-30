@@ -33,6 +33,7 @@ from app.schemas.documents import (
     ScaffoldResponse,
     SearchHit,
     SearchResponse,
+    ServicePageRequest,
     UpdateApplyRequest,
     UpdatePreviewRequest,
     UpdatePreviewResponse,
@@ -40,7 +41,16 @@ from app.schemas.documents import (
 from app.services import doc_backlinks, doc_search
 from app.services.design_order import LIST_ORDER
 from app.services.doc_export import ExportDoc, build_zip
-from app.services.doc_live import collapse, expand, is_live, make_live, render_live_blocks, render_live_document
+from app.services.doc_live import (
+    collapse,
+    expand,
+    is_live,
+    is_service_page,
+    make_live,
+    render_live_blocks,
+    render_live_document,
+    render_service_document,
+)
 from app.services.doc_reconcile import (
     Resolution,
     Result,
@@ -67,8 +77,12 @@ from app.services.doc_tree import (
     tags_from,
     unique_slug,
 )
+from app.services.inventory_sync import _service_identity_key
 
 router = APIRouter()
+
+TEMPLATE_SERVICE = "service"
+SERVICES_FOLDER = "Services"
 
 # Furniture a device can sit *in* — not `text`, a caption rather than a place.
 _ZONE_TYPES = {"group", "groupRect"}
@@ -109,8 +123,8 @@ async def _adopt_frontmatter_title(db: AsyncSession, doc: Document) -> None:
     """Take the title from the frontmatter, the only place a document is named."""
     front = doc.frontmatter if isinstance(doc.frontmatter, dict) else {}
     title = front.get("title")
-    if doc.device_id and is_live(doc.body):
-        return  # named by its device
+    if is_service_page(doc.body) or (doc.device_id and is_live(doc.body)):
+        return  # named by its service or device
     if not isinstance(title, str) or not title.strip() or title.strip() == doc.title:
         return
     doc.title = title.strip()
@@ -238,6 +252,11 @@ async def _scaffold_body(db: AsyncSession, doc: Document, template_id: str | Non
             doc.facts_synced_at = _now()
             doc.template_id = TEMPLATE_DEVICE
             return
+    if template_id == TEMPLATE_SERVICE:
+        service = (await _services_of_pages(db, [doc])).get(doc.id, (None, doc.facts_snapshot or {}))[1]
+        _apply_body(doc, render_service_document(service, created=_now().date().isoformat()))
+        doc.template_id = TEMPLATE_SERVICE
+        return
     if template_id == TEMPLATE_HOMEPAGE:
         designs = (await db.execute(select(Design).order_by(*LIST_ORDER))).scalars().all()
         # Not in SQL: an unflushed document has no id, and `id != NULL` matches nothing.
@@ -304,21 +323,49 @@ async def _response(db: AsyncSession, doc: Document) -> DocumentResponse:
     payload.drifted = doc.id in await _drifted_ids(db, [(doc, device)])
     payload.live = is_live(doc.body)
     payload.live_blocks = (await live_blocks_for(db, [doc])).get(doc.id, {})
+    if is_service_page(doc.body):
+        found = (await _services_of_pages(db, [doc])).get(doc.id)
+        payload.facts_device_id = found[0].id if found else None
     return payload
 
 
 async def live_blocks_for(db: AsyncSession, docs: Sequence[Document]) -> dict[str, dict[str, str]]:
     """The current facts behind each document's live markers, by document id."""
+    service_pages = [doc for doc in docs if not doc.device_id and is_service_page(doc.body)]
     wanted = {doc.device_id: doc for doc in docs if doc.device_id and is_live(doc.body)}
-    if not wanted:
+    if not wanted and not service_pages:
         return {}
+    page_ids = set((await db.execute(select(Document.id))).scalars())
     devices = (
         await db.execute(select(InventoryDevice).where(InventoryDevice.id.in_(wanted)))
     ).scalars().all()
     contexts = await _device_contexts(db, [device.id for device in devices])
-    return {
-        wanted[device.id].id: render_live_blocks(wanted[device.id].body or "", device, contexts[device.id])
+    out = {
+        wanted[device.id].id: render_live_blocks(
+            wanted[device.id].body or "", device, {**contexts[device.id], "pages": page_ids}
+        )
         for device in devices
+    }
+    if service_pages:
+        found = await _services_of_pages(db, service_pages)
+        linked = select(Document.device_id, Document.id).where(Document.device_id.is_not(None))
+        page_of = dict((await db.execute(linked)).tuples().all())
+        for doc in service_pages:
+            owner, service = found.get(doc.id, (None, doc.facts_snapshot or {}))
+            out[doc.id] = render_live_blocks(doc.body or "", owner, {"service": service, "pages": page_of})
+    return out
+
+
+async def _services_of_pages(
+    db: AsyncSession, docs: Sequence[Document]
+) -> dict[str, tuple[InventoryDevice, dict[str, Any]]]:
+    """The service each page is about, with its device. The service names its page, not the reverse."""
+    ids = {doc.id for doc in docs}
+    return {
+        service["doc_id"]: (device, service)
+        for device in (await db.execute(select(InventoryDevice))).scalars()
+        for service in device.services or []
+        if isinstance(service, dict) and service.get("doc_id") in ids
     }
 
 
@@ -492,7 +539,7 @@ async def _fact_hits(db: AsyncSession, q: str, seen: set[str], room: int) -> lis
     docs = [
         doc
         for doc in (
-            await db.execute(select(Document).where(Document.device_id.is_not(None)).order_by(Document.title))
+            await db.execute(select(Document).order_by(Document.title))
         ).scalars().all()
         if doc.id not in seen and is_live(doc.body)
     ]
@@ -720,6 +767,57 @@ async def create_document(
     return await _response(db, doc)
 
 
+@router.post("/for-service", response_model=DocumentResponse)
+async def open_service_page(
+    body: ServicePageRequest,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(get_current_user),
+) -> DocumentResponse:
+    """The page of one service, written now if it has none. It is filed under Services."""
+    device = await db.get(InventoryDevice, body.device_id)
+    if not device:
+        raise HTTPException(404, "Device not found")
+    services = [dict(s) if isinstance(s, dict) else s for s in device.services or []]
+    asked = _service_identity_key(body.model_dump())
+    service = next((s for s in services if isinstance(s, dict) and _service_identity_key(s) == asked), None)
+    if service is None:
+        raise HTTPException(404, "That service is no longer on this device")
+    existing = await db.get(Document, service["doc_id"]) if service.get("doc_id") else None
+    if existing is not None:
+        return await _response(db, existing)
+
+    folder = (
+        await db.execute(
+            select(Document).where(
+                Document.kind == "folder", Document.parent_id.is_(None), Document.title == SERVICES_FOLDER
+            )
+        )
+    ).scalars().first()
+    if folder is None:
+        slug = await unique_slug(db, SERVICES_FOLDER, parent_id=None)
+        folder = Document(kind="folder", title=SERVICES_FOLDER, slug=slug)
+        db.add(folder)
+        await db.flush()
+    title = service.get("service_name") or "Service"
+    doc = Document(
+        kind="page",
+        title=title,
+        slug=await unique_slug(db, title, parent_id=folder.id),
+        parent_id=folder.id,
+        template_id=TEMPLATE_SERVICE,
+        facts_snapshot={**service, "_device": device_name(device), "_ip": device.ip},
+    )
+    _apply_body(doc, render_service_document(service, created=_now().date().isoformat()))
+    db.add(doc)
+    await db.flush()
+    service["doc_id"] = doc.id
+    device.services = services
+    await doc_search.index_document(db, doc)
+    await db.commit()
+    await db.refresh(doc)
+    return await _response(db, doc)
+
+
 @router.patch("/{document_id}", response_model=DocumentResponse)
 async def update_document(
     document_id: str,
@@ -756,6 +854,8 @@ async def update_document(
 
     if sent.get("title") and doc.device_id and is_live(doc.body) and sent["title"] != doc.title:
         raise HTTPException(400, "This page is named after its device — rename the device instead")
+    if sent.get("title") and is_service_page(doc.body) and sent["title"] != doc.title:
+        raise HTTPException(400, "This page is named after its service — rename the service instead")
     if "title" in sent and sent["title"]:
         doc.title = sent["title"]
         doc.slug = await unique_slug(db, doc.title, parent_id=doc.parent_id, exclude_id=doc.id)

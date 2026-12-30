@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 import { documentsApi } from '@/api/client'
+import type { ServiceInfo } from '@/types'
 import { DEMO } from '@/demo/mode'
 import { isOverdue, withTags } from './frontmatter'
 import { isDescendant } from './tree'
@@ -166,6 +167,8 @@ export interface DocsState {
   open: (id: string) => Promise<void>
   /** Open the document describing a device, writing one first if it has none. */
   openForDevice: (deviceId: string, fallbackTitle?: string) => Promise<boolean>
+  /** Open one service's page, writing it first if it has none. */
+  openForService: (deviceId: string, service: Partial<ServiceInfo>) => Promise<boolean>
   /**
    * Open the homepage, whatever was open before — unless that document has
    * unsaved edits, or another one is already opening. False when it opened
@@ -353,6 +356,19 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
     if (!created) return false
     await get().open(created.id)
     return true
+  },
+
+  openForService: async (deviceId, service) => {
+    if (STANDALONE) return false
+    try {
+      const { data } = await documentsApi.forService(deviceId, service)
+      // It may be new, and with it the Services folder it is filed in.
+      if (!get().loaded || !get().docs.some((doc) => doc.id === data.id)) await get().loadDocs()
+      await get().open(data.id)
+      return true
+    } catch {
+      return false
+    }
   },
 
   openHome: async () => {

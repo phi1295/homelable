@@ -108,6 +108,22 @@ export interface ServiceInfo {
    *  device — the same device on another canvas keeps its own answer. Absent
    *  means shown: the flag only appears once the service has been hidden. */
   visible?: boolean
+  /** One line on what it is for. Shown on its page and in the directory. */
+  description?: string
+  /** Whether the directory lists it. Absent: decided by whether it is a web page. */
+  directory?: boolean
+  /** Its page in Documentation. */
+  doc_id?: string
+  /** What the machine itself said about it (scripts/host-services). */
+  unit?: string
+  program?: string
+  folder?: string
+  state?: 'running' | 'stopped' | 'failed' | 'scheduled' | 'removed'
+  /** Answers only on the machine itself, so there is no link without a `host`. */
+  local?: boolean
+  web?: boolean
+  scheme?: 'http' | 'https'
+  found?: Record<string, string>
 }
 
 export type ServiceStatus = 'online' | 'offline' | 'unknown'

@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 
 import { parseFrontmatter } from '../frontmatter'
 import { LivePanel } from '../components/LivePanel'
+import type { ServiceInfo } from '@/types'
 import type { LiveBlockName } from '../liveBlocks'
 import { MEDIA_PATH } from '../media'
 import { textDir } from './direction'
@@ -30,6 +31,7 @@ export interface MarkdownProps {
   docs?: LinkableDoc[]
   devices?: LinkableDevice[]
   onOpenDoc?: (docId: string) => void
+  onOpenService?: (service: Partial<ServiceInfo>) => void
   onCreateFromLink?: (label: string) => void
   /** Called when a task checkbox is toggled, with the rewritten body. */
   onToggleTask?: (nextBody: string) => void
@@ -48,6 +50,7 @@ export function Markdown({
   docs = [],
   devices = [],
   onOpenDoc,
+  onOpenService,
   onCreateFromLink,
   onToggleTask,
   liveBlocks,
@@ -183,11 +186,11 @@ export function Markdown({
       'live-block': ({ name }: { name: LiveBlockName }) => {
         const facts = liveBlocks?.[name]
         // Where a page would only say "nothing here", say nothing.
-        if (facts === '' && (name === 'rack' || name === 'properties')) return null
-        return <LivePanel name={name} facts={facts} onEdit={onEditFacts} />
+        if (facts === '' && (name === 'rack' || name === 'properties' || name === 'service-commands')) return null
+        return <LivePanel name={name} facts={facts} onEdit={onEditFacts} onOpenDoc={onOpenDoc} onOpenService={onOpenService} />
       },
     } as Components
-  }, [body, liveBlocks, offset, onEditFacts, devices, docs, highlightClassName, highlightedLines, onCreateFromLink, onOpenDoc, onToggleTask])
+  }, [body, liveBlocks, offset, onEditFacts, devices, docs, highlightClassName, highlightedLines, onCreateFromLink, onOpenDoc, onOpenService, onToggleTask])
 
   return (
     <div className={className}>

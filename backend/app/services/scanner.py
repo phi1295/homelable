@@ -550,6 +550,8 @@ async def _mdns_discover(timeout: float = 4.0) -> list[dict[str, Any]]:
                 try:
                     if not info.addresses:
                         continue
+                    if str(info.server).rstrip(".").lower() == (settings.directory_name or "-").lower():
+                        continue  # our own directory page, not what this machine is called
                     ip = str(ipaddress.IPv4Address(info.addresses[0]))
                     names[ip] = [*names.get(ip, []), *_mdns_names(service_type, name, info)]
                     if ip in discovered:

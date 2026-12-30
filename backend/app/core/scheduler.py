@@ -2,7 +2,7 @@
 import asyncio
 import importlib
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.database import AsyncSessionLocal
 from app.db.models import InventoryDevice, Node
+from app.services import host_services
 from app.services.status_broadcast import broadcast_service_status, broadcast_status
 from app.services.status_checker import check_node, check_services
 
@@ -261,6 +262,17 @@ def start_scheduler() -> None:
         )
         if settings.service_check_enabled:
             _add_service_check_job()
+    if host_services.installed():
+        # Opening Homelable refreshes this; once a day keeps backups current for whoever does not.
+        scheduler.add_job(
+            host_services.refresh_quietly,
+            "interval",
+            hours=24,
+            id="host_services",
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=20),
+            max_instances=1,
+            coalesce=True,
+        )
     for kind in SYNC_IMPORTERS:
         if getattr(settings, f"{kind}_sync_enabled"):
             _add_sync_job(kind)

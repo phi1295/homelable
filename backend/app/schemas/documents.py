@@ -47,6 +47,17 @@ class DocumentCreate(BaseModel):
         return v
 
 
+class ServicePageRequest(BaseModel):
+    """Which service of which device to open the page of."""
+
+    device_id: str
+    port: int | None = None
+    protocol: str | None = None
+    host: str | None = None
+    path: str | None = None
+    service_name: str
+
+
 class DocumentUpdate(BaseModel):
     title: str | None = None
     icon: str | None = None
@@ -118,6 +129,8 @@ class DocumentResponse(DocumentSummary):
     # The current facts, as markdown, for each live marker in the body.
     live_blocks: dict[str, str] = {}
     facts_snapshot: dict[str, Any] | None = None
+    # The device whose form holds the live facts, on a page about one of its services.
+    facts_device_id: str | None = None
 
 
 class RevisionSummary(BaseModel):

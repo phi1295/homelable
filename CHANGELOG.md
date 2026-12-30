@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Device pages show their facts live from the inventory instead of holding a copy. Existing pages convert with one click and keep everything written in them.
 - A visual editor for documents: a toolbar and the finished page, no markdown.
 - Devices name themselves. A scan asks each one over mDNS and NetBIOS, and Homelable can listen for the names devices give when they join the network (`DHCP_LISTENER_ENABLED`, off by default). A name typed in Homelable fills a gap; a name the device announces replaces it. Earlier names are kept.
+- Homelable lists what runs on its own machine: every service, its port, whether it runs, and its web address from Caddy. A small read-only helper answers when Homelable asks, and exits.
+- A page for each service, with its address, status and commands kept live. The Services table on a device page links to them.
+- The directory: one page of links to every site and service, open without signing in. `DIRECTORY_NAME=directory.local` announces that name on the network.
 - DNS names on a device, and names filled in from a pasted list or a file.
 
 ### Changed

@@ -8,6 +8,8 @@ export interface ServiceFormData {
   path: string
   host: string
   icon?: string
+  description?: string
+  directory?: boolean
 }
 
 /** Fields a submitted service form contributes. `undefined` clears the field. */
@@ -18,6 +20,8 @@ export interface ServiceSubmitData {
   path: string | undefined
   host: string | undefined
   icon: string | undefined
+  description?: string
+  directory?: boolean
 }
 
 export const EMPTY_SERVICE_FORM: ServiceFormData = {
@@ -37,5 +41,7 @@ export function serviceToForm(svc: ServiceInfo): ServiceFormData {
     path: svc.path ?? '',
     host: svc.host ?? '',
     icon: svc.icon,
+    description: svc.description ?? '',
+    directory: svc.directory,
   }
 }

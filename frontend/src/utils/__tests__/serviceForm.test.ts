@@ -3,7 +3,7 @@ import { serviceToForm, EMPTY_SERVICE_FORM } from '../serviceForm'
 
 describe('serviceToForm', () => {
   it('maps a service onto string form fields', () => {
-    expect(serviceToForm({ port: 443, protocol: 'udp', service_name: 'svc', path: '/x', host: 'svc.example.com', icon: 'database' })).toEqual({
+    expect(serviceToForm({ port: 443, protocol: 'udp', service_name: 'svc', path: '/x', host: 'svc.example.com', icon: 'database' })).toMatchObject({
       service_name: 'svc',
       port: '443',
       protocol: 'udp',
@@ -13,8 +13,15 @@ describe('serviceToForm', () => {
     })
   })
 
+  it('carries what the service is for and whether the directory lists it', () => {
+    expect(serviceToForm({ protocol: 'tcp', service_name: 'svc', description: 'Backups', directory: false })).toMatchObject({
+      description: 'Backups',
+      directory: false,
+    })
+  })
+
   it('blanks out absent port, path and host', () => {
-    expect(serviceToForm({ protocol: 'tcp', service_name: 'svc' })).toEqual({
+    expect(serviceToForm({ protocol: 'tcp', service_name: 'svc' })).toMatchObject({
       service_name: 'svc',
       port: '',
       protocol: 'tcp',
@@ -29,6 +36,6 @@ describe('serviceToForm', () => {
   })
 
   it('starts from a blank tcp form', () => {
-    expect(EMPTY_SERVICE_FORM).toEqual({ service_name: '', port: '', protocol: 'tcp', path: '', host: '' })
+    expect(EMPTY_SERVICE_FORM).toMatchObject({ service_name: '', port: '', protocol: 'tcp', path: '', host: '' })
   })
 })

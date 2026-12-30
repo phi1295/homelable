@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Menu } from '@base-ui/react/menu'
 import { Clock, Download, Ellipsis, History, House, Link2, Pencil, Plus, Radio, RefreshCw, Star, Trash2, X } from 'lucide-react'
 
+import type { ServiceInfo } from '@/types'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { isOverdue, parseFrontmatter } from '../frontmatter'
@@ -63,6 +64,7 @@ interface Props {
   onDownload: () => void
   onDelete?: () => void
   onOpenDoc: (id: string) => void
+  onOpenService?: (service: Partial<ServiceInfo>) => void
   onCreateFromLink?: (label: string) => void
   onToggleTask?: (body: string) => void
   /** Writes the whole tag list back into the document's frontmatter. */
@@ -108,6 +110,7 @@ export function DocViewer({
   onDownload,
   onDelete,
   onOpenDoc,
+  onOpenService,
   onCreateFromLink,
   onToggleTask,
   onSetTags,
@@ -389,6 +392,7 @@ export function DocViewer({
           body={doc.body}
           docs={docs}
           devices={devices}
+          onOpenService={onOpenService}
           onOpenDoc={onOpenDoc}
           // Both write. Left undefined, an unresolved wiki-link still renders
           // as the dashed "no match" affordance, inert, and a task checkbox

@@ -383,7 +383,7 @@ def _stamped(item: Any, visible: bool) -> Any:
 
 
 # The user's call, never a fingerprint's guess: a rescan must not undo them.
-_CURATED_SERVICE_FIELDS = ("icon", "category", "service_name")
+_CURATED_SERVICE_FIELDS = ("icon", "category", "service_name", "description", "directory", "doc_id")
 
 
 def _port_key(svc: Any) -> Any:
@@ -442,7 +442,7 @@ def merge_services(
             merged = {**out[pos], **svc}
             for field_name in _CURATED_SERVICE_FIELDS:
                 established = out[pos].get(field_name)
-                if established and (discovered or not svc.get(field_name)):
+                if established not in (None, "") and (discovered or not svc.get(field_name)):
                     merged[field_name] = established
             out[pos] = merged
         else:
@@ -489,6 +489,20 @@ def changed_facts(device: InventoryDevice, facts: Mapping[str, Any]) -> dict[str
     return out
 
 
+def keep_pages(before: list[Any] | None, after: list[Any]) -> list[Any]:
+    """``after``, each service keeping its page. A canvas loaded before the page was written omits it."""
+    pages = {_port_key(s): s["doc_id"] for s in before or [] if isinstance(s, dict) and s.get("doc_id")}
+    kept = {s.get("doc_id") for s in after if isinstance(s, dict)}
+    out: list[Any] = []
+    for service in after:
+        page = pages.get(_port_key(service))
+        if isinstance(service, dict) and page and page not in kept and not service.get("doc_id"):
+            service = {**service, "doc_id": page}
+            kept.add(page)
+        out.append(service)
+    return out
+
+
 def merge_facts_into_device(
     device: InventoryDevice,
     facts: Mapping[str, Any],
@@ -522,7 +536,7 @@ def merge_facts_into_device(
     else:
         device.properties = merge_properties(device.properties, facts.get("properties"))
     if replace_lists and "services" in facts:
-        device.services = list(facts["services"] or [])
+        device.services = keep_pages(device.services, list(facts["services"] or []))
     else:
         device.services = merge_services(device.services, facts.get("services"))
 

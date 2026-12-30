@@ -46,6 +46,8 @@ export interface Doc extends DocumentSummary {
   /** The current facts, as markdown, for each live marker in the body. */
   live_blocks?: Record<string, string>
   facts_snapshot?: Record<string, unknown> | null
+  /** On a page about a service: the device whose form holds its facts. */
+  facts_device_id?: string | null
 }
 
 export interface DocRevision {

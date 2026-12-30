@@ -114,6 +114,8 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
         ...(data.path ? { path: data.path } : {}),
         ...(data.host ? { host: data.host } : {}),
         ...(data.icon ? { icon: data.icon } : {}),
+        ...(data.description ? { description: data.description } : {}),
+        ...(data.directory !== undefined ? { directory: data.directory } : {}),
       }
       updateNode(node.id, { services: [...services, svc] })
       return
@@ -128,6 +130,8 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
             path: data.path,
             host: data.host,
             icon: data.icon,
+            description: data.description,
+            directory: data.directory,
           }
         : svc
     )

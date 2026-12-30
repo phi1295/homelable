@@ -1,11 +1,11 @@
 import { useState, useCallback, useEffect } from 'react'
-import { Plus, Save, ScanLine, ChevronLeft, ChevronRight, LayoutDashboard, Clock, Square, Settings, LogOut, Download, Type, PlusCircle, Pencil, Trash2, ChevronUp, ChevronDown, Rows3, BookOpen, Loader2, List } from 'lucide-react'
+import { Plus, Save, ScanLine, ChevronLeft, ChevronRight, LayoutDashboard, Clock, Square, Settings, LogOut, Download, Type, PlusCircle, Pencil, Trash2, ChevronUp, ChevronDown, Rows3, BookOpen, Loader2, List, LayoutGrid } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { useDesignStore } from '@/stores/designStore'
 import { useAuthStore } from '@/stores/authStore'
-import { authApi, designsApi, mediaApi } from '@/api/client'
+import { authApi, designsApi, DIRECTORY_URL, mediaApi } from '@/api/client'
 import * as standaloneStorage from '@/utils/standaloneStorage'
 import { resolveDesignIcon, DEFAULT_DESIGN_ICON } from '@/utils/designIcons'
 import { DesignModal, type DesignFormData } from '@/components/modals/DesignModal'
@@ -307,6 +307,14 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onAddLegend, onS
               void useDocsStore.getState().openHome()
             }}
             dataTour="documentation"
+          />
+        )}
+        {SHOW_BACKEND_FEATURES && (
+          <SidebarItem
+            icon={LayoutGrid}
+            label="Directory"
+            collapsed={collapsed}
+            onClick={() => window.open(DIRECTORY_URL, '_blank', 'noopener')}
           />
         )}
         {/* The hidden devices are a filter of this same modal, reached from

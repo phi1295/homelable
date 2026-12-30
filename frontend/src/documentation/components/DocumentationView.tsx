@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { useDesignStore } from '@/stores/designStore'
-import type { InventoryEntry } from '@/types'
+import type { InventoryEntry, ServiceInfo } from '@/types'
 import { cn } from '@/lib/utils'
 import { DOCS_VIEW_SEGMENT, withBase } from '@/utils/basePath'
 import { copyToClipboard } from '@/utils/clipboard'
@@ -91,6 +91,7 @@ export function DocumentationView() {
     setTags,
     regenerate,
     makeLive,
+    openForService,
     refreshFacts,
     revisions,
     revisionsLoading,
@@ -465,7 +466,13 @@ export function DocumentationView() {
   }, [makeLive])
 
   // Live facts are edited in the device's own form, the same one the inventory uses.
-  const openDeviceId = openDoc?.device_id
+  const openDeviceId = openDoc?.device_id ?? openDoc?.facts_device_id
+  const handleOpenService = useCallback(
+    async (service: Partial<ServiceInfo>) => {
+      if (openDeviceId && !(await openForService(openDeviceId, service))) toast.error('Could not open the page for that service')
+    },
+    [openDeviceId, openForService],
+  )
   const factsDevice = useMemo(() => devices.find((d) => d.id === openDeviceId) ?? null, [devices, openDeviceId])
   const handleEditFacts = useMemo(() => (factsDevice ? () => setEditingDevice(factsDevice) : undefined), [factsDevice])
 
@@ -828,6 +835,7 @@ export function DocumentationView() {
             onDownload={() => downloadDoc(openDoc)}
             onDelete={() => void handleDelete()}
             onOpenDoc={(id) => void open(id)}
+            onOpenService={openDoc?.device_id ? handleOpenService : undefined}
             onCreateFromLink={async (label) => {
               const doc = await create({ title: label })
               if (doc) await open(doc.id)

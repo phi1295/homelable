@@ -14,9 +14,11 @@ own, so there the marker is *expanded*: the facts follow it, closed by
 stored body never carries a copy whichever way it arrived.
 """
 
+import json
 import re
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session
@@ -45,7 +47,17 @@ _FENCE = re.compile(r"^[ \t]*(```+|~~~+)")
 _FRONT = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.DOTALL)
 
 
-def _live_services(device: Any, **_: Any) -> str:
+# Links that only mean something inside the app.
+_APP_LINK = re.compile(r"\[([^\]\n]*)\]\(#(?:doc|service)=[^)\s]*\)")
+
+
+def _service_ref(service: dict[str, Any]) -> str:
+    """Names one service in a link, for a page not written yet."""
+    fields = ("port", "protocol", "host", "path", "service_name")
+    return quote(json.dumps({key: service[key] for key in fields if service.get(key) not in (None, "")}), safe="")
+
+
+def _live_services(device: Any, *, pages: Any = (), **_: Any) -> str:
     services = [s for s in (getattr(device, "services", None) or []) if isinstance(s, dict)]
     if not services:
         return ""
@@ -54,8 +66,10 @@ def _live_services(device: Any, **_: Any) -> str:
     for service in services:
         port = service.get("port")
         url = service_url(service, host)
+        name = cell(service.get("service_name") or "Service")
+        target = f"doc={service['doc_id']}" if service.get("doc_id") in pages else f"service={_service_ref(service)}"
         columns = (
-            cell(service.get("service_name") or "Service"),
+            f"[{name}](#{target})",
             cell(f"{port}/{service.get('protocol') or 'tcp'}" if port else None),
             f"<{url}>" if url else cell(None),
             cell(service.get("category")),
@@ -76,6 +90,57 @@ def _live_notes(device: Any, **_: Any) -> str:
     return (getattr(device, "notes", None) or "").strip()
 
 
+_STATES = {
+    "running": "Running",
+    "stopped": "Stopped",
+    "failed": "Failed. It tried to run and could not.",
+    "scheduled": "Waiting for its next scheduled run",
+    "removed": "No longer installed",
+}
+
+
+def _live_service(device: Any, *, service: dict[str, Any] | None = None, pages: Any = (), **_: Any) -> str:
+    if not service:
+        return ""
+    host = getattr(device, "ip", None) or getattr(device, "hostname", None) or service.get("_ip")
+    url = service_url(service, host)
+    port = service.get("port")
+    where = f"{port}/{service.get('protocol') or 'tcp'}" if port else None
+    if where and service.get("local"):
+        where += " (only from the machine itself)"
+    machine = cell(device_name(device) if device is not None else service.get("_device"))
+    page = pages.get(device.id) if device is not None and isinstance(pages, dict) else None
+    rows = [
+        ("What it is", cell(service.get("description"))),
+        ("Address", f"<{url}>" if url else cell(None)),
+        ("Runs on", f"[{machine}](#doc={page})" if page else machine),
+        ("Status", cell(_STATES.get(service.get("state") or ""))),
+        ("Port", cell(where)),
+        ("Service", cell(service.get("unit") or service.get("program"))),
+        ("Folder", cell(service.get("folder"))),
+    ]
+    if device is None:
+        rows.insert(0, ("Note", "No longer in the inventory. These are the last known details."))
+    always = ("What it is", "Address", "Runs on")
+    shown = [(name, value) for name, value in rows if name in always or value != cell(None)]
+    return "\n".join(["| | |", "|---|---|", *(f"| {name} | {value} |" for name, value in shown)])
+
+
+def _live_commands(_device: Any, *, service: dict[str, Any] | None = None, **_: Any) -> str:
+    unit = (service or {}).get("unit")
+    if not unit or not re.fullmatch(r"[\w@.:-]+", unit):
+        return ""
+    name = unit.removesuffix(".service")
+    rows = [
+        ("Restart it", f"sudo systemctl restart {name}"),
+        ("Stop it", f"sudo systemctl stop {name}"),
+        ("Start it", f"sudo systemctl start {name}"),
+        ("See if it is running", f"systemctl status {name}"),
+        ("See its latest messages", f"journalctl -u {name} -n 50"),
+    ]
+    return "\n".join(["| | |", "|---|---|", *(f"| {what} | `{command}` |" for what, command in rows)])
+
+
 # An empty string means "nothing recorded"; the page words that itself.
 LIVE_BLOCKS: dict[str, Callable[..., str]] = {
     "device-info": block_device_info,
@@ -85,6 +150,8 @@ LIVE_BLOCKS: dict[str, Callable[..., str]] = {
     "services": _live_services,
     "network": _live_network,
     "notes": _live_notes,
+    "service": _live_service,
+    "service-commands": _live_commands,
 }
 
 
@@ -164,7 +231,7 @@ def expand(body: str, blocks: dict[str, str]) -> str:
     for line, opened, _ in _scan(collapse(body)):
         out.append(line)
         if opened:
-            facts = blocks.get(opened) or "_Nothing recorded._"
+            facts = _APP_LINK.sub(r"\1", blocks.get(opened) or "_Nothing recorded._")
             out += ["", facts, "", f"<!-- /live:{opened} -->"]
     return "\n".join(out)
 
@@ -201,6 +268,25 @@ def render_live_document(device: Any, *, created: str) -> str:
     for heading in ("Start / stop", "Back up", "Update"):
         parts += [f"### {heading}", "", _PROMPT, ""]
     parts += ["## If it breaks", "", _PROMPT, "", "## Notes", "", marker("notes"), ""]
+    return "\n".join(parts)
+
+
+def is_service_page(body: str | None) -> bool:
+    return "service" in live_names(body or "")
+
+
+def render_service_document(service: dict[str, Any], *, created: str) -> str:
+    """The page a service starts with."""
+    front = render_frontmatter(
+        {"homelable": FRONTMATTER_VERSION, "tags": [], "review_every": "6m", "created": created}
+    )
+    parts = [front, "", "## At a glance", "", marker("service"), ""]
+    for heading in ("Signing in", "Settings and where they are"):
+        parts += [f"## {heading}", "", _PROMPT, ""]
+    parts += ["## How to", "", marker("service-commands"), ""] if service.get("unit") else ["## How to", ""]
+    for heading in ("Update", "Back up"):
+        parts += [f"### {heading}", "", _PROMPT, ""]
+    parts += ["## If it breaks", "", _PROMPT, "", "## Notes", "", _PROMPT, ""]
     return "\n".join(parts)
 
 
@@ -340,15 +426,37 @@ def _titles_follow_devices(session: Session, *_: Any) -> None:
     if renamed:
         for doc in session.execute(select(Document).where(Document.device_id.in_(renamed))).scalars():
             docs[doc.id] = doc
+    for row in session.dirty:
+        if isinstance(row, InventoryDevice) and (
+            row.id in renamed or inspect(row).attrs.services.history.has_changes()
+        ):
+            _service_pages_follow(session, row)
     for doc in docs.values():
         device = session.get(InventoryDevice, doc.device_id) if doc.device_id else None
         if device is None or not is_live(doc.body) or doc.title == device_name(device):
             continue
-        name = device_name(device)
-        base, slug, suffix = slugify(name), slugify(name), 2
-        siblings = Document.parent_id.is_(None) if doc.parent_id is None else Document.parent_id == doc.parent_id
-        taken = set(session.execute(select(Document.slug).where(siblings, Document.id != doc.id)).scalars())
-        while slug in taken:
-            slug, suffix = f"{base}-{suffix}", suffix + 1
-        doc.title, doc.slug = name, slug
-        doc_search.retitle(session, doc.id, name)
+        _rename(session, doc, device_name(device))
+
+
+def _service_pages_follow(session: Session, device: InventoryDevice) -> None:
+    """Name each service's page after it, and keep its last details for when it is gone."""
+    for service in device.services or []:
+        doc = session.get(Document, service["doc_id"]) if isinstance(service, dict) and service.get("doc_id") else None
+        if doc is None or not is_service_page(doc.body):
+            continue
+        last = {**service, "_device": device_name(device), "_ip": device.ip}
+        if doc.facts_snapshot != last:
+            doc.facts_snapshot = last
+        name = service.get("service_name")
+        if name and name != doc.title:
+            _rename(session, doc, name)
+
+
+def _rename(session: Session, doc: Document, name: str) -> None:
+    base, slug, suffix = slugify(name), slugify(name), 2
+    siblings = Document.parent_id.is_(None) if doc.parent_id is None else Document.parent_id == doc.parent_id
+    taken = set(session.execute(select(Document.slug).where(siblings, Document.id != doc.id)).scalars())
+    while slug in taken:
+        slug, suffix = f"{base}-{suffix}", suffix + 1
+    doc.title, doc.slug = name, slug
+    doc_search.retitle(session, doc.id, name)

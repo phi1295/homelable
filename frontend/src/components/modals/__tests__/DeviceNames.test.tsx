@@ -76,3 +76,33 @@ describe('ImportNamesModal', () => {
     expect(screen.getByLabelText('Device names')).toHaveValue('hello')
   })
 })
+
+describe('services on a device', () => {
+  const service = { port: 9898, protocol: 'tcp' as const, service_name: 'Backrest', state: 'stopped' as const, host: 'https://b.example', doc_id: 'p1' }
+
+  it('opens the page and the site, and shows one that is not running', () => {
+    const onOpenServicePage = vi.fn()
+    render(<InventoryDeviceModal device={{ ...device, services: [service] }} onClose={vi.fn()} onOpenServicePage={onOpenServicePage} />)
+    expect(screen.getByText('stopped')).toBeInTheDocument()
+    expect(screen.getByLabelText('Open Backrest')).toHaveAttribute('href', 'https://b.example')
+    fireEvent.click(screen.getByLabelText('Page of Backrest'))
+    expect(onOpenServicePage).toHaveBeenCalledWith('d1', service)
+  })
+
+  it('edits what a service is for, and can clear a field, without losing its page', async () => {
+    vi.mocked(scanApi.updatePending).mockResolvedValue({ data: device } as never)
+    render(<InventoryDeviceModal device={{ ...device, services: [service] }} onClose={vi.fn()} factsOnly />)
+    fireEvent.click(screen.getByTitle('Edit service'))
+    fireEvent.change(screen.getByLabelText('What it is for'), { target: { value: 'Nightly copies' } })
+    fireEvent.change(screen.getByPlaceholderText('Node host (app.example.com)'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('Directory page'), { target: { value: 'hide' } })
+    const saves = screen.getAllByText('Save')
+    fireEvent.click(saves[saves.length - 1])
+    await waitFor(() => expect(screen.queryByLabelText('What it is for')).toBeNull())
+    fireEvent.click(screen.getByText('Save'))
+    await waitFor(() => expect(scanApi.updatePending).toHaveBeenCalled())
+    const saved = vi.mocked(scanApi.updatePending).mock.calls[0][1].services?.[0]
+    expect(saved).toMatchObject({ description: 'Nightly copies', directory: false, doc_id: 'p1' })
+    expect(saved?.host).toBeUndefined()
+  })
+})

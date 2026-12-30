@@ -141,6 +141,19 @@ DHCP_LISTENER_ENABLED=true
 ```
 It listens and never answers. It uses the DHCP server port (UDP 67), so leave it off on a machine that runs a DHCP server. On a bare metal install, run `scripts/install-baremetal.sh` again afterwards: it gives the service permission to use that port. In Docker it only works with host networking.
 
+**This machine's own services (bare metal):** the installer adds a helper that lists what systemd runs, which ports are open, and which web address Caddy sends to each. Homelable asks when you open it, when you press Refresh in Device Inventory, after a scan, and once a day. The helper runs as root because only root can see which service owns a port. It takes no input, changes nothing, runs for a second or two, and leaves out command lines and the rest of Caddy's settings. Read it in `scripts/host-services/host-services.py`, or see its answer with `sudo python3 -I scripts/host-services/host-services.py`. To leave it out, install with `SKIP_HOST_SERVICES=1`. Web addresses need Caddy's admin API, which is on by default.
+
+**Directory:** `/api/v1/directory` is a page of links to every site and service by name. Anyone who can reach Homelable can open it without signing in. It shows names, descriptions, links and device names, nothing else. Choose what it lists, and the text under each name, in a service's own form. Turn it off with `DIRECTORY_ENABLED=false`.
+
+To open it at `http://directory.local`, set `DIRECTORY_NAME=directory.local` in `.env` and point that name at the page in your web server. For Caddy:
+```
+http://directory.local {
+	rewrite * /api/v1/directory
+	reverse_proxy 127.0.0.1:8000
+}
+```
+Use the port your backend runs on. `.local` names work only on the local network, not over a VPN.
+
 **Root note:** SYN scans and OS detection need root. If a scan trips on permissions, run `scripts/run_scan.py` with `sudo`, or on Linux give nmap the `NET_RAW` capability. Full details in the [README](./README.md#network-scanner).
 
 ---

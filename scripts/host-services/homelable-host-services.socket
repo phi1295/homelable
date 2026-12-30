@@ -1,0 +1,12 @@
+[Unit]
+Description=Lets Homelable ask what runs on this machine
+
+[Socket]
+ListenStream=/run/homelable-host-services.sock
+SocketUser=homelable
+SocketMode=0600
+Accept=yes
+MaxConnections=2
+
+[Install]
+WantedBy=sockets.target

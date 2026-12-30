@@ -36,7 +36,8 @@ from app.services.device_names import import_list
 from app.services.dhcp_listener import listener
 from app.services.discovery_sources import add_source
 from app.services.doc_links import freeze_live_documents, unlink_documents
-from app.services.inventory_sync import find_device_for, ip_tokens, merge_properties, merge_services
+from app.services.host_services import refresh_quietly
+from app.services.inventory_sync import find_device_for, ip_tokens, keep_pages, merge_properties, merge_services
 from app.services.mac_utils import normalize_mac
 from app.services.node_dedupe import find_duplicate_node
 from app.services.scanner import (
@@ -125,6 +126,8 @@ async def _background_scan(
                 # "error": the word Scan History filters on.
                 run.status = "error"
                 await db.commit()
+    # What the scan cannot see from outside: this machine's own services.
+    await refresh_quietly()
 
 
 async def _background_device_scan(
@@ -368,6 +371,8 @@ async def update_pending(
     data = body.model_dump(exclude_unset=True)
     if "mac" in data:
         data["mac"] = normalize_mac(data["mac"])
+    if data.get("services") is not None:
+        data["services"] = keep_pages(device.services, data["services"])
     for field, value in data.items():
         setattr(device, field, value)
 

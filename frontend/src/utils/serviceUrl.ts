@@ -91,6 +91,8 @@ export function getServiceUrl(svc: ServiceInfo, host?: string): string | null {
   const overrideHost = svc.host?.trim()
   const effectiveHost = overrideHost || host
   if (!effectiveHost) return null
+  // Answers only on the machine itself, or not at all.
+  if (!overrideHost && (svc.local || (svc.unit && svc.port == null))) return null
   if (svc.protocol === 'udp') return null // UDP — not HTTP
 
   const parts = parseHostParts(effectiveHost)
@@ -101,7 +103,7 @@ export function getServiceUrl(svc: ServiceInfo, host?: string): string | null {
   if (effectivePort != null && NON_HTTP_PORTS.has(effectivePort)) return null
 
   const name = svc.service_name.toLowerCase()
-  const protocol = parts.protocol ?? (
+  const protocol = parts.protocol ?? (overrideHost ? undefined : svc.scheme) ?? (
     name.includes('https') || name.includes('ssl') || name.includes('tls') ||
     effectivePort === 443 || effectivePort === 8443
       ? 'https'

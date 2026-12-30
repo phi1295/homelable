@@ -1,9 +1,11 @@
+import { useMemo, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Pencil, Radio } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import type { ServiceInfo } from '@/types'
 import { LIVE_BLOCKS, type LiveBlockName } from '../liveBlocks'
 
 interface Props {
@@ -13,6 +15,22 @@ interface Props {
   /** Opens the device's own form — the one place these facts are edited. */
   onEdit?: () => void
   selected?: boolean
+  onOpenDoc?: (docId: string) => void
+  onOpenService?: (service: Partial<ServiceInfo>) => void
+}
+
+const outsideLink = ({ children, href }: { children?: ReactNode; href?: string }) => (
+  <a href={href} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2 hover:no-underline">
+    {children}
+  </a>
+)
+
+function serviceRef(value: string): Partial<ServiceInfo> {
+  try {
+    return JSON.parse(decodeURIComponent(value)) as Partial<ServiceInfo>
+  } catch {
+    return {}
+  }
 }
 
 const components: Components = {
@@ -26,16 +44,28 @@ const components: Components = {
   p: ({ children }) => <p className="px-3 py-1.5 text-xs">{children}</p>,
   ul: ({ children }) => <ul className="list-disc py-1.5 ps-8 text-xs">{children}</ul>,
   ol: ({ children }) => <ol className="list-decimal py-1.5 ps-8 text-xs">{children}</ol>,
-  a: ({ children, href }) => (
-    <a href={href} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2 hover:no-underline">
-      {children}
-    </a>
-  ),
   code: ({ children }) => <code className="font-mono text-[0.95em]">{children}</code>,
 }
 
 /** Facts read from the device now. Not text: they are changed on the device, never here. */
-export function LivePanel({ name, facts, onEdit, selected }: Props) {
+export function LivePanel({ name, facts, onEdit, selected, onOpenDoc, onOpenService }: Props) {
+  const linked = useMemo<Components>(
+    () => ({
+      ...components,
+      a: (props) => {
+        const [, kind, value] = /^#(doc|service)=(.+)$/.exec(props.href ?? '') ?? []
+        if (!kind) return outsideLink(props)
+        const open = kind === 'doc' ? onOpenDoc && (() => onOpenDoc(value)) : onOpenService && (() => onOpenService(serviceRef(value)))
+        if (!open) return <>{props.children}</>
+        return (
+          <button type="button" onClick={open} className="cursor-pointer text-start text-primary underline underline-offset-2 hover:no-underline">
+            {props.children}
+          </button>
+        )
+      },
+    }),
+    [onOpenDoc, onOpenService],
+  )
   const block = LIVE_BLOCKS[name]
   return (
     <section
@@ -54,7 +84,7 @@ export function LivePanel({ name, facts, onEdit, selected }: Props) {
       </header>
       <div className="overflow-x-auto">
         {facts ? (
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={linked}>
             {facts}
           </ReactMarkdown>
         ) : (

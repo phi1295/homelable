@@ -10,10 +10,15 @@ export const LIVE_BLOCKS = {
   network: { title: 'Network', hint: 'Subnet and what it connects to', empty: 'Nothing recorded yet.' },
   rack: { title: 'Location', hint: 'Rack and zone', empty: 'Not placed in a rack or zone.' },
   notes: { title: 'Notes', hint: 'The notes kept with the device', empty: 'No notes yet.' },
+  service: { title: 'Service', hint: 'What it is, its address and whether it runs', empty: 'Nothing recorded yet.' },
+  'service-commands': { title: 'Commands', hint: 'Start, stop and restart it', empty: 'No commands known for this one.' },
   properties: { title: 'Properties', hint: 'Your custom properties', empty: 'No custom properties.' },
 } as const
 
 export type LiveBlockName = keyof typeof LIVE_BLOCKS
+
+/** Links that only mean something inside the app. */
+const APP_LINK = /\[([^\]\n]*)\]\(#(?:doc|service)=[^)\s]*\)/g
 
 const MARKER = /^[ \t]*<!-- live:([a-z-]+) -->[ \t]*$/
 
@@ -36,7 +41,7 @@ export function expandLive(body: string, blocks: Record<string, string> = {}): s
       if (fenced) fence = fence === null ? fenced : fence === fenced ? null : fence
       const name = fence === null ? liveBlockName(line) : null
       if (!name || !(name in blocks)) return line
-      return `${line}\n\n${blocks[name] || '_Nothing recorded._'}\n\n<!-- /live:${name} -->`
+      return `${line}\n\n${(blocks[name] || '_Nothing recorded._').replace(APP_LINK, '$1')}\n\n<!-- /live:${name} -->`
     })
     .join('\n')
 }

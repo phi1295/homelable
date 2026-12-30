@@ -54,6 +54,8 @@ export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Se
       path: path || undefined,
       host: hostOverride || undefined,
       icon: form.icon,
+      description: form.description?.trim() || undefined,
+      directory: form.directory,
     })
     onClose()
   }
@@ -117,6 +119,18 @@ export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Se
             {nameError && <span className="text-[10px] text-destructive">Name is required</span>}
           </div>
 
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs text-muted-foreground">What it is for</Label>
+            <Input
+              value={form.description ?? ''}
+              onChange={(e) => set('description', e.target.value)}
+              placeholder="One line, e.g. Nightly backups"
+              aria-label="What it is for"
+              maxLength={200}
+              className="bg-secondary border-border text-sm h-8"
+            />
+          </div>
+
           {/* Port + protocol */}
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
@@ -170,6 +184,20 @@ export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Se
               placeholder="Path (/admin)"
               className="bg-secondary border-border font-mono text-sm h-8"
             />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs text-muted-foreground">Directory page</Label>
+            <select
+              value={form.directory === undefined ? 'auto' : form.directory ? 'show' : 'hide'}
+              aria-label="Directory page"
+              onChange={(e) => set('directory', e.target.value === 'auto' ? undefined : e.target.value === 'show')}
+              className={`bg-secondary border border-border text-sm h-8 px-2 text-foreground ${modalStyles['modal-radius']}`}
+            >
+              <option value="auto">List it if it is a website</option>
+              <option value="show">Always list it</option>
+              <option value="hide">Never list it</option>
+            </select>
           </div>
 
           {/* Icon */}

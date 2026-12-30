@@ -4,7 +4,7 @@ import {
   Search, RefreshCw, X, CheckCircle2, EyeOff, Trash2, Loader2, ServerCog, LayoutGrid, Table2, Tags,
 } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { scanApi, type DuplicateNodeConflict } from '@/api/client'
+import { directoryApi, scanApi, type DuplicateNodeConflict } from '@/api/client'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { useDesignStore } from '@/stores/designStore'
 import { useThemeStore } from '@/stores/themeStore'
@@ -52,6 +52,7 @@ interface DeviceInventoryModalProps {
    * dialogs, not something to read under them.
    */
   onOpenDocumentation?: (deviceId: string, label: string) => void
+  onOpenServicePage?: (deviceId: string, service: ServiceInfo) => void
 }
 
 const PORT_COLORS: Record<number, string> = {
@@ -178,7 +179,7 @@ function injectAutoEdges(edges: AutoEdge[] | undefined) {
   }))
 }
 
-export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus = 'pending', demoDevices, onPick, initialRackableOnly = false, onOpenDocumentation }: DeviceInventoryModalProps) {
+export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus = 'pending', demoDevices, onPick, initialRackableOnly = false, onOpenDocumentation, onOpenServicePage }: DeviceInventoryModalProps) {
   const [devices, setDevices] = useState<InventoryEntry[]>([])
   const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState<InventoryEntry | null>(null)
@@ -231,6 +232,17 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
       setLoading(false)
     }
   }, [statusFilter, demoDevices])
+
+  /** Refresh by hand also asks the server's machine what runs on it now. */
+  const refresh = async () => {
+    try {
+      const { data } = await directoryApi.refresh()
+      if (data.error) toast.error(data.error)
+    } catch {
+      // The list below still loads.
+    }
+    await load()
+  }
 
   useEffect(() => { if (open) load() }, [open, load])
   useEffect(() => { if (open && scanEventTs > 0) load() }, [scanEventTs, open, load])
@@ -741,7 +753,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
                 </button>
                 )}
                 <div className="w-px h-5 bg-border mx-1" aria-hidden="true" data-testid="inventory-header-separator" />
-                <button onClick={load} className="text-muted-foreground hover:text-foreground p-1.5 rounded transition-colors" title="Refresh">
+                <button onClick={() => void (demoDevices ? load() : refresh())} className="text-muted-foreground hover:text-foreground p-1.5 rounded transition-colors" title="Refresh">
                   <RefreshCw size={14} />
                 </button>
                 {!onPick && !demoDevices && (
@@ -1026,6 +1038,13 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
           ((deviceId, label) => {
             setSelected(null)
             onOpenDocumentation(deviceId, label)
+          })
+        }
+        onOpenServicePage={
+          onOpenServicePage && ((deviceId, service) => {
+            onClose()
+            setSelected(null)
+            onOpenServicePage(deviceId, service)
           })
         }
         onApprove={handleApprove}

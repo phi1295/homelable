@@ -50,7 +50,7 @@ import { useCanvasStore } from '@/stores/canvasStore'
 import { useDesignStore } from '@/stores/designStore'
 import { useAuthStore } from '@/stores/authStore'
 import { selectInterfaceIsLight, useThemeStore } from '@/stores/themeStore'
-import { scanApi } from '@/api/client'
+import { directoryApi, scanApi } from '@/api/client'
 import { WalkthroughActionsProvider, type WalkthroughActionApi } from '@/walkthrough/actions'
 import { WalkthroughInvite } from '@/walkthrough/WalkthroughInvite'
 import { WalkthroughOverlay } from '@/walkthrough/WalkthroughOverlay'
@@ -68,7 +68,7 @@ import { useUiStore } from '@/stores/uiStore'
 import { RackCanvas } from '@/rack/components/RackCanvas'
 import { RadialCanvas } from '@/components/canvas/radial/RadialCanvas'
 import { RackCablePanel } from '@/rack/components/RackCablePanel'
-import type { NodeData, EdgeData, NodeType } from '@/types'
+import type { NodeData, EdgeData, NodeType, ServiceInfo } from '@/types'
 import type { ZigbeeNode, ZigbeeEdge } from '@/components/zigbee/types'
 import type { ZwaveNode, ZwaveEdge } from '@/components/zwave/types'
 import type { ProxmoxNode, ProxmoxEdge, ProxmoxCanvasMode } from '@/components/proxmox/types'
@@ -258,6 +258,20 @@ export default function App() {
     },
     [setAppView],
   )
+
+  const openServicePage = useCallback(
+    async (deviceId: string, service: ServiceInfo) => {
+      setAppView('documentation')
+      if (!(await useDocsStore.getState().openForService(deviceId, service))) toast.error('Could not open the page for that service')
+    },
+    [setAppView],
+  )
+
+  // Opening Homelable is when its list of this machine's services is brought up to date.
+  useEffect(() => {
+    if (STANDALONE || !isAuthenticated) return
+    directoryApi.refresh().catch(() => {})
+  }, [isAuthenticated])
 
   useKeyboardShortcuts({
     onSave: () => { void handleSave() },
@@ -932,6 +946,7 @@ export default function App() {
         <DeviceInventoryModal
           open={inventoryModalOpen}
           onClose={() => setInventoryModalOpen(false)}
+          onOpenServicePage={STANDALONE ? undefined : (deviceId, service) => void openServicePage(deviceId, service)}
           onOpenDocumentation={
             STANDALONE && !DEMO
               ? undefined

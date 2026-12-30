@@ -12,6 +12,7 @@ from app.api.routes import (
     auth,
     canvas,
     designs,
+    directory,
     docsview,
     documents,
     edges,
@@ -39,6 +40,7 @@ from app.core.scheduler import start_scheduler, stop_scheduler
 from app.core.security import OIDCCSRFMiddleware
 from app.db.database import AsyncSessionLocal, init_db
 from app.services.dhcp_listener import listener
+from app.services.directory import publisher
 from app.services.scanner import reconcile_orphan_runs
 
 
@@ -62,7 +64,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         await reconcile_orphan_runs(db)
     start_scheduler()
     await listener.start()
+    await publisher.start()
     yield
+    await publisher.stop()
     await listener.stop()
     stop_scheduler()
 
@@ -103,6 +107,7 @@ app.include_router(racks.router, prefix="/api/v1/racks", tags=["racks"])
 app.include_router(scan.router, prefix="/api/v1/scan", tags=["scan"])
 app.include_router(status.router, prefix="/api/v1/status", tags=["status"])
 app.include_router(settings_routes.router, prefix="/api/v1/settings", tags=["settings"])
+app.include_router(directory.router, prefix="/api/v1/directory", tags=["directory"])
 app.include_router(liveview.router, prefix="/api/v1/liveview", tags=["liveview"])
 app.include_router(zigbee.router, prefix="/api/v1/zigbee", tags=["zigbee"])
 app.include_router(zwave.router, prefix="/api/v1/zwave", tags=["zwave"])
