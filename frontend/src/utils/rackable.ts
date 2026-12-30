@@ -21,6 +21,7 @@ export const UNRACKABLE_TYPES = new Set([
   'docker_container',
   'mobile',
   'laptop',
+  'tv',
   'light',
   'socket',
   'load',

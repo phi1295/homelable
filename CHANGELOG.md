@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Homelable lists what runs on its own machine: every service, its port, whether it runs, and its web address from Caddy. A small read-only helper answers when Homelable asks, and exits.
 - A page for each service, with its address, status and commands kept live. The Services table on a device page links to them.
 - The directory: one page of links to every site and service, open without signing in. `DIRECTORY_NAME=directory.local` announces that name on the network.
+- A Smart TV device type.
 - DNS names on a device, and names filled in from a pasted list or a file.
 
 ### Changed

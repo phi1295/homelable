@@ -176,6 +176,7 @@ export const NODE_TYPE_DEFAULT_ICONS: Record<NodeType, LucideIcon> = {
   printer:          Printer,
   computer:         Monitor,
   laptop:           Laptop,
+  tv:               Tv,
   mobile:           Smartphone,
   cpl:              PlugZap,
   docker_host:      Anchor,

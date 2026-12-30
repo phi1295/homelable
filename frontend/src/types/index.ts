@@ -45,6 +45,7 @@ export type NodeType =
   | 'computer'
   | 'laptop'
   | 'mobile'
+  | 'tv'
   | 'cpl'
   | 'docker_host'
   | 'docker_container'
@@ -391,6 +392,7 @@ export const NODE_TYPE_LABELS: Record<NodeType, string> = {
   computer: 'Computer',
   laptop: 'Laptop',
   mobile: 'Phone / Mobile',
+  tv: 'Smart TV',
   cpl: 'CPL / Powerline',
   docker_host: 'Docker Host',
   docker_container: 'Docker Container',

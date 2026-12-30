@@ -1,6 +1,6 @@
 import {
   IspNode, RouterNode, FirewallNode, SwitchNode, ServerNode, VmNode, LxcNode,
-  NasNode, KvmNode, AiServerNode, IotNode, ApNode, CameraNode, PrinterNode, ComputerNode, LaptopNode,
+  NasNode, KvmNode, AiServerNode, IotNode, ApNode, CameraNode, PrinterNode, ComputerNode, LaptopNode, TvNode,
   MobileNode, CplNode, DockerHostNode, DockerContainerNode, GenericNode,
   ZigbeeCoordinatorNode, ZigbeeRouterNode, ZigbeeEndDeviceNode,
   ZwaveCoordinatorNode, ZwaveRouterNode, ZwaveEndDeviceNode,
@@ -32,6 +32,7 @@ export const nodeTypes = {
   printer: PrinterNode,
   computer: ComputerNode,
   laptop: LaptopNode,
+  tv: TvNode,
   mobile: MobileNode,
   cpl: CplNode,
   docker_host: DockerHostNode,

@@ -32,6 +32,7 @@ _UNRACKABLE_TYPES = {
     "docker_container",
     "mobile",
     "laptop",
+    "tv",
     "light",
     "socket",
     "load",
