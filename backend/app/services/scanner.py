@@ -18,11 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.models import InventoryDevice, ScanRun
 from app.services.device_merge import distinct_ieees, merge_devices, reconcile_duplicates
+from app.services.device_names import Heard, apply_heard, apply_remembered, clean_name
 from app.services.discovery_sources import add_source
 from app.services.fingerprint import fingerprint_ports, suggest_node_type
 from app.services.http_probe import probe_open_ports
 from app.services.inventory_sync import ip_tokens, merge_services
 from app.services.mac_utils import normalize_mac
+from app.services.name_probe import probe_names
 from app.services.status_broadcast import broadcast_scan_update
 
 logger = logging.getLogger(__name__)
@@ -459,8 +461,49 @@ async def _nmap_scan(
     return await _nmap_port_scan(alive, port_spec, run_id=run_id)
 
 
+# Services whose own name is one a person would recognise, best first.
+_NAMED_SERVICES = ("_googlecast", "_airplay", "_raop", "_companion-link", "_ipp", "_ipps", "_printer", "_smb")
+
+
+async def _mdns_types(azc: Any) -> list[str]:
+    """Every service type on the network, plus the ones worth asking for regardless."""
+    try:
+        from zeroconf.asyncio import AsyncZeroconfServiceTypes
+
+        found = await AsyncZeroconfServiceTypes.async_find(aiozc=azc, timeout=2)
+    except Exception as exc:
+        logger.debug("mDNS type listing failed: %s", exc)
+        found = ()
+    # Subtypes ("_x._sub._y._tcp") repeat a service already in the list.
+    extra = sorted(t for t in found if t.endswith(".local.") and "._sub." not in t)
+    return list(dict.fromkeys([*_MDNS_SERVICE_TYPES, *extra]))[:200]
+
+
+def _mdns_names(service_type: str, name: str, info: Any) -> list[tuple[int, str, str]]:
+    """(rank, source, name) for what one announced service says about its device."""
+    out: list[tuple[int, str, str]] = []
+    server = info.server.rstrip(".") if isinstance(info.server, str) else ""
+    if clean_name(server):
+        out.append((0, "mdns", server))
+    kind = service_type.split(".", 1)[0]
+    if kind in _NAMED_SERVICES:
+        shown = name.removesuffix(service_type).rstrip(".")
+        if kind == "_raop":
+            shown = shown.split("@", 1)[-1]  # "AABBCCDDEEFF@Kitchen"
+        if kind == "_googlecast":
+            # The service is named by serial number; what the owner chose is in the details.
+            properties = info.properties if isinstance(info.properties, dict) else {}
+            shown = (properties.get(b"fn") or b"").decode("utf-8", "replace")
+        if clean_name(shown):
+            out.append((_NAMED_SERVICES.index(kind), "bonjour", shown))
+    return out
+
+
 async def _mdns_discover(timeout: float = 4.0) -> list[dict[str, Any]]:
-    """Passive mDNS sweep for ``timeout`` seconds (Shelly, ESPHome, HomeKit…)."""
+    """Ask what is announced on the network, then who announces it (Shelly, printers, TVs…).
+
+    Each host carries ``names``: what it calls itself, for `device_names`.
+    """
     if not _ZEROCONF_AVAILABLE:
         return []
 
@@ -478,22 +521,37 @@ async def _mdns_discover(timeout: float = 4.0) -> list[dict[str, Any]]:
             found_services.append((service_type, name))
 
     discovered: dict[str, dict[str, Any]] = {}
+    names: dict[str, list[tuple[int, str, str]]] = {}
 
     try:
         async with AsyncZeroconf() as azc:
-            browser = AsyncServiceBrowser(
-                azc.zeroconf, _MDNS_SERVICE_TYPES, handlers=[_on_change]
-            )
+            types = await _mdns_types(azc)
+            browser = AsyncServiceBrowser(azc.zeroconf, types, handlers=[_on_change])
             await asyncio.sleep(timeout)
             await browser.async_cancel()
 
-            for service_type, name in found_services:
+            limit = asyncio.Semaphore(20)
+
+            async def _lookup(service_type: str, name: str) -> tuple[str, str, Any] | None:
+                async with limit:
+                    try:
+                        info = AsyncServiceInfo(service_type, name)
+                        await info.async_request(azc.zeroconf, 3000)
+                        return service_type, name, info
+                    except Exception as exc:
+                        logger.debug("mDNS resolution failed for %s: %s", name, exc)
+                        return None
+
+            answers = await asyncio.gather(*[_lookup(*service) for service in dict.fromkeys(found_services)])
+            for answer in answers:
+                if answer is None:
+                    continue
+                service_type, name, info = answer
                 try:
-                    info = AsyncServiceInfo(service_type, name)
-                    await info.async_request(azc.zeroconf, 3000)
                     if not info.addresses:
                         continue
                     ip = str(ipaddress.IPv4Address(info.addresses[0]))
+                    names[ip] = [*names.get(ip, []), *_mdns_names(service_type, name, info)]
                     if ip in discovered:
                         continue
                     discovered[ip] = {
@@ -512,6 +570,12 @@ async def _mdns_discover(timeout: float = 4.0) -> list[dict[str, Any]]:
     except Exception as exc:
         logger.warning("mDNS discovery error: %s", exc)
 
+    for ip, host in discovered.items():
+        # The best of each kind, chosen the same way whatever order they came in.
+        best: dict[str, tuple[int, str]] = {}
+        for rank, source, name in sorted(names.get(ip, [])):
+            best.setdefault(source, (rank, name))
+        host["names"] = {source: name for source, (_, name) in best.items()}
     logger.info("mDNS discovery found %d device(s)", len(discovered))
     return list(discovered.values())
 
@@ -619,23 +683,18 @@ async def _dedupe_pending_by_ip(db: AsyncSession) -> int:
     return deleted
 
 
-async def fill_missing_hostname(db: AsyncSession, ip: str, hostname: str | None) -> bool:
-    """Give a nameless, non-hidden row at ``ip`` the mDNS hostname (no PTR records). Does not commit."""
-    if not hostname:
-        return False
-    candidates = (await db.execute(
-        select(InventoryDevice).where(
-            InventoryDevice.ip.contains(ip),
-            InventoryDevice.status != "hidden",
-        )
-    )).scalars().all()
-    changed = False
-    for row in candidates:
-        # `contains` only narrows: "10.0.0.4" is a substring of "10.0.0.40".
-        if ip in ip_tokens(row.ip) and not row.hostname:
-            row.hostname = hostname
-            changed = True
-    return changed
+async def _name_devices(db: AsyncSession, heard: list[Heard], ips: set[str]) -> None:
+    """Let devices name themselves: what mDNS overheard, plus asking each one. Commits."""
+    try:
+        changed = await apply_heard(db, [*heard, *await probe_names(ips)])
+        changed += await apply_remembered(db)
+        await db.commit()
+        if changed:
+            logger.info("Device names: %d updated from what the devices announce", changed)
+    except Exception as exc:
+        # A scan that found every device is not a failed scan over a name.
+        await db.rollback()
+        logger.warning("Could not update device names: %s", exc)
 
 
 async def process_host(
@@ -692,7 +751,8 @@ async def process_host(
             await merge_devices(db, keep, dups)
         keep.ip = keep.ip or ip  # fill an IP a Proxmox import lacked
         keep.mac = norm_mac or keep.mac
-        keep.hostname = host.get("hostname") or keep.hostname
+        # Reverse DNS is not the device speaking, so it only fills a gap.
+        keep.hostname = keep.hostname or host.get("hostname")
         keep.os = host.get("os") or keep.os
         # Union, never replace: the row is the only copy of hand-added services.
         keep.services = merge_services(keep.services, services, discovered=True)
@@ -790,20 +850,20 @@ async def run_scan(
         if not _is_cancelled(run_id):
             mdns_hosts = await mdns_task
 
-            named = False
+            heard: list[Heard] = []
             for host in mdns_hosts:
                 if _is_cancelled(run_id):
                     break
-                if host["ip"] in nmap_ips:
-                    # nmap already has it; mDNS may still supply the name.
-                    if host["ip"] not in hidden_ips:
-                        named = await fill_missing_hostname(
-                            db, host["ip"], host.get("hostname"),
-                        ) or named
-                    continue
-                await _process_host(host, discovery_source="mdns")
-            if named:
-                await db.commit()
+                announced = host.get("names") or {"mdns": host.get("hostname")}
+                heard += [
+                    Heard(source, name, ip=host["ip"], mac=host.get("mac"))
+                    for source, name in announced.items() if name
+                ]
+                # nmap already has it; mDNS only supplies the name.
+                if host["ip"] not in nmap_ips:
+                    await _process_host(host, discovery_source="mdns")
+            if not _is_cancelled(run_id):
+                await _name_devices(db, heard, nmap_ips - hidden_ips)
         else:
             mdns_task.cancel()
 
@@ -930,6 +990,7 @@ async def run_device_scan(
             )
             if outcome == "created":
                 devices_found = 1
+            await _name_devices(db, [], {device_ip})
             await broadcast_scan_update(run_id=run_id, devices_found=devices_found)
 
         run = await db.get(ScanRun, run_id)

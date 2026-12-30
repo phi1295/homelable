@@ -55,6 +55,7 @@ import { deviceFactsToNodeData } from '@/utils/deviceFacts'
 import { resolveNodeColors } from '@/utils/nodeColors'
 import { NODE_TYPE_DEFAULT_ICONS } from '@/utils/nodeIcons'
 import { isRackDevice, orderedSources, SOURCE_META } from '@/utils/deviceSources'
+import { announcedNames, NAME_SOURCES } from '@/utils/deviceNames'
 import { DEVICE_TYPE_GROUPS } from '@/utils/nodeTypeGroups'
 import { formatRelative, formatTimestamp } from '@/utils/timeFormat'
 import { countPorts } from '@/utils/portSpec'
@@ -235,6 +236,7 @@ interface EditForm {
   vendor: string
   model: string
   friendly_name: string
+  dns_names: string
   device_subtype: string
   notes: string
   cpu_count: string
@@ -259,6 +261,7 @@ function toForm(d: InventoryEntry): EditForm {
     vendor: d.vendor ?? '',
     model: d.model ?? '',
     friendly_name: d.friendly_name ?? '',
+    dns_names: (d.dns_names ?? []).join(', '),
     device_subtype: d.device_subtype ?? '',
     notes: d.notes ?? '',
     cpu_count: d.cpu_count != null ? String(d.cpu_count) : '',
@@ -417,6 +420,8 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
 
   if (!device) return null
 
+  const announced = announcedNames(device.announced_names)
+  const history = (device.name_history ?? []).filter((h) => h.old)
   const resolvedType = (device.type ?? device.suggested_type ?? 'generic') as NodeType
   const TypeIcon = NODE_TYPE_DEFAULT_ICONS[resolvedType] ?? NODE_TYPE_DEFAULT_ICONS.generic
   // Same accent the node wears on the canvas, so a device looks like itself.
@@ -514,6 +519,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
         vendor: nullable(form.vendor),
         model: nullable(form.model),
         friendly_name: nullable(form.friendly_name),
+        dns_names: form.dns_names.split(/[\s,]+/).filter(Boolean),
         device_subtype: nullable(form.device_subtype),
         notes: nullable(form.notes),
         // Hardware is curated as properties, like every other spec — these five
@@ -651,7 +657,15 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
               <div className="flex flex-col gap-4 min-w-0">
                 <Section title="Identity" icon={Fingerprint}>
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Name" className="col-span-2">
+                    <Field
+                      label="Name"
+                      className="col-span-2"
+                      hint={
+                        announced.length > 0
+                          ? `This device calls itself “${announced[0].name}”. That name comes back the next time it is heard.`
+                          : undefined
+                      }
+                    >
                       <Input value={form.label} onChange={(e) => set('label', e.target.value)} placeholder="Display name" className={INPUT} />
                     </Field>
                     <Field label="Type" className="col-span-2">
@@ -678,6 +692,9 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                     </Field>
                     <Field label="Hostname">
                       <Input value={form.hostname} onChange={(e) => set('hostname', e.target.value)} placeholder="server.lan" className={`${INPUT} font-mono`} />
+                    </Field>
+                    <Field label="DNS names" hint="comma-separated" className="col-span-2 order-last">
+                      <Input value={form.dns_names} onChange={(e) => set('dns_names', e.target.value)} placeholder="nas.example.com, files.example.com" className={`${INPUT} font-mono`} aria-label="DNS names" />
                     </Field>
                     <Field label="IP" hint="comma-separated">
                       <Input value={form.ip} onChange={(e) => set('ip', e.target.value)} placeholder="10.0.0.5, 10.0.1.5" className={`${INPUT} font-mono`} />
@@ -809,6 +826,9 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                   <div className="flex flex-col">
                     {device.ip && <InfoRow label="IP" value={device.ip} copyable />}
                     {device.hostname && <InfoRow label="Hostname" value={device.hostname} copyable />}
+                    {(device.dns_names ?? []).map((name) => (
+                      <InfoRow key={name} label="DNS name" value={name} copyable />
+                    ))}
                     {device.mac && <InfoRow label="MAC" value={device.mac} copyable />}
                     {device.ieee_address && <InfoRow label="IEEE" value={device.ieee_address} copyable />}
                     {device.os && <InfoRow label="OS" value={device.os} />}
@@ -827,6 +847,36 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                     )}
                   </div>
                 </Section>
+
+                {(announced.length > 0 || history.length > 0) && (
+                  <Section title="Names" icon={Tags}>
+                    <div className="flex flex-col" data-testid="device-names">
+                      {announced.map((a) => (
+                        <div key={a.source} className="py-1 border-b border-border/40 last:border-b-0 text-xs">
+                          <span className="block font-mono text-foreground break-all">{a.name}</span>
+                          <span className="block text-[11px] text-muted-foreground">{NAME_SOURCES[a.source]}</span>
+                        </div>
+                      ))}
+                      {history.length > 0 && (
+                        <details className="pt-2 text-xs">
+                          <summary className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground">
+                            Earlier names ({history.length})
+                          </summary>
+                          <ul className="mt-1.5 flex flex-col gap-1.5 max-h-48 overflow-y-auto">
+                            {history.map((h) => (
+                              <li key={h.at} title={formatTimestamp(h.at)}>
+                                <span className="font-mono text-foreground/80 break-all">{h.old}</span>
+                                <span className="block text-[11px] text-muted-foreground">
+                                  until {formatRelative(h.at)}, then {h.new ?? 'no name'} ({(NAME_SOURCES[h.source] ?? h.source).toLowerCase()})
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                    </div>
+                  </Section>
+                )}
 
                 {/* Zigbee devices have no IP services — the section would always be empty. */}
                 {!isZigbee && (

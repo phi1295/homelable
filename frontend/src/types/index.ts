@@ -157,6 +157,12 @@ export interface InventoryEntry {
   label?: string | null
   type?: string | null
   notes?: string | null
+  /** Names it is reached by in DNS, recorded by the user. */
+  dns_names?: string[] | null
+  /** The last name the device announced, by source. Read-only. */
+  announced_names?: Record<string, { name: string; at: string }> | null
+  /** What it was called before, newest first. Read-only. */
+  name_history?: { at: string; old: string | null; new: string | null; source: string }[] | null
   cpu_count?: number | null
   cpu_model?: string | null
   ram_gb?: number | null

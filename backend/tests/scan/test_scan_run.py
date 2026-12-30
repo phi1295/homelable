@@ -249,7 +249,8 @@ async def test_run_scan_refreshes_approved_device_without_duplicating(db_session
     )).scalars().all()
     assert len(rows) == 1
     assert rows[0].status == "approved"
-    assert rows[0].hostname == "myhost.lan"  # refreshed from the scan
+    assert rows[0].hostname == "old"  # reverse DNS fills a gap, never renames
+    assert rows[0].services  # refreshed from the scan
 
 
 @pytest.mark.asyncio

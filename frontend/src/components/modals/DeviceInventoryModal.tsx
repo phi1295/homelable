@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
   Server, Layers,
-  Search, RefreshCw, X, CheckCircle2, EyeOff, Trash2, Loader2, ServerCog, LayoutGrid, Table2,
+  Search, RefreshCw, X, CheckCircle2, EyeOff, Trash2, Loader2, ServerCog, LayoutGrid, Table2, Tags,
 } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { scanApi, type DuplicateNodeConflict } from '@/api/client'
@@ -28,6 +28,7 @@ import { IMPORTERS } from '@/utils/importers'
 import { isTypingTarget } from '@/utils/keyboard'
 import { ProxmoxApproveModal, type ProxmoxApproveChoice, type GuestHostSource } from '@/components/modals/ProxmoxApproveModal'
 import { MergeDevicesModal } from '@/components/modals/MergeDevicesModal'
+import { ImportNamesModal } from '@/components/modals/ImportNamesModal'
 import { layoutProxmoxContainers, measureProxmoxContainers } from '@/utils/proxmoxContainerLayout'
 
 interface DeviceInventoryModalProps {
@@ -214,6 +215,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
   const [proxmoxPrompt, setProxmoxPrompt] = useState<{ host: InventoryEntry; children: InventoryEntry[]; source: GuestHostSource } | null>(null)
   // Set when the user asks to merge the selected rows — they pick the survivor.
   const [mergePrompt, setMergePrompt] = useState<InventoryEntry[] | null>(null)
+  const [namesOpen, setNamesOpen] = useState(false)
   const [merging, setMerging] = useState(false)
 
   const load = useCallback(async () => {
@@ -265,6 +267,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
       if (q) {
         const hay = [
           d.label, d.friendly_name, d.hostname, deviceType(d), d.ip, d.mac, d.ieee_address, d.vendor, d.model,
+          ...(d.dns_names ?? []),
           ...d.services.map((s) => s.service_name),
         ].filter(Boolean).join(' ').toLowerCase()
         if (!hay.includes(q)) return false
@@ -741,6 +744,15 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
                 <button onClick={load} className="text-muted-foreground hover:text-foreground p-1.5 rounded transition-colors" title="Refresh">
                   <RefreshCw size={14} />
                 </button>
+                {!onPick && !demoDevices && (
+                  <button
+                    onClick={() => setNamesOpen(true)}
+                    className="text-muted-foreground hover:text-foreground p-1.5 rounded transition-colors"
+                    title="Add names from a list"
+                  >
+                    <Tags size={14} />
+                  </button>
+                )}
                 {/* Never offer a destructive bulk clear from a picker. */}
                 {!onPick && statusFilter === 'pending' && devices.length > 0 && (
                   <button
@@ -1041,6 +1053,8 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
               }
         }
       />
+
+      <ImportNamesModal open={namesOpen} onClose={() => setNamesOpen(false)} onNamed={load} />
 
       <MergeDevicesModal
         open={mergePrompt !== null}

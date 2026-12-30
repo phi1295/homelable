@@ -189,7 +189,20 @@ export interface DuplicateNodeConflict {
  * published contract the MCP server also calls, so they stay. The method names
  * follow the paths rather than the concept, so a route is easy to find.
  */
+/** Whether Homelable hears devices say their name as they join the network. */
+export interface NameListenerStatus {
+  enabled: boolean
+  listening: boolean
+  error: string | null
+  heard: number
+  last_heard: string | null
+}
+
 export const scanApi = {
+  /** Name the nameless devices in a pasted list of names with an IP or MAC. */
+  importNames: (text: string) =>
+    api.post<{ read: number; named: number; already_named: number; not_found: number }>('/scan/names', { text }),
+  nameListener: () => api.get<NameListenerStatus>('/scan/names/listener'),
   trigger: (deepScan?: Partial<DeepScanConfig>) => api.post('/scan/trigger', deepScan ?? {}),
   pending: () => api.get('/scan/pending'),
   /** Add an inventory entry by hand, for hardware no scan can discover. */

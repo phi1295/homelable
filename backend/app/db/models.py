@@ -247,6 +247,12 @@ class InventoryDevice(Base):
         DateTime(timezone=True), default=_now, onupdate=_now
     )
 
+    # Names the device was reached by in DNS, e.g. behind a reverse proxy; the user's.
+    dns_names: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=True)
+    # {source: {name, at}}, the last name heard from the device per source.
+    announced_names: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=True)
+    # [{at, old, new, source}], newest first.
+    name_history: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=True)
     # Rack modelisation, the same in every rack; NULL = never modelled (the mount's copy stands).
     rack_faceplate_id: Mapped[str | None] = mapped_column(String, nullable=True)
     rack_u_height: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -282,6 +288,17 @@ class InventoryDeviceLink(Base):
     vlan_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     discovery_source: Mapped[str] = mapped_column(String, nullable=False, default="zigbee")
     discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class HeardName(Base):
+    """A name heard in a DHCP request, kept for when a scan finds the device it belongs to."""
+
+    __tablename__ = "heard_names"
+
+    mac: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    ip: Mapped[str | None] = mapped_column(String, nullable=True)
+    heard_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class ScanRun(Base):

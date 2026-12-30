@@ -556,6 +556,9 @@ async def init_db() -> None:
                 "ALTER TABLE device_inventory ADD COLUMN response_time_ms INTEGER",
             ),
             ("device_inventory.updated_at", "ALTER TABLE device_inventory ADD COLUMN updated_at DATETIME"),
+            ("device_inventory.dns_names", "ALTER TABLE device_inventory ADD COLUMN dns_names JSON"),
+            ("device_inventory.announced_names", "ALTER TABLE device_inventory ADD COLUMN announced_names JSON"),
+            ("device_inventory.name_history", "ALTER TABLE device_inventory ADD COLUMN name_history JSON"),
         ]
         for label, sql in inventory_device_migrations:
             await _try_migrate(conn, sql, label=label)

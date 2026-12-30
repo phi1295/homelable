@@ -38,6 +38,7 @@ from app.core.config import APP_VERSION, settings
 from app.core.scheduler import start_scheduler, stop_scheduler
 from app.core.security import OIDCCSRFMiddleware
 from app.db.database import AsyncSessionLocal, init_db
+from app.services.dhcp_listener import listener
 from app.services.scanner import reconcile_orphan_runs
 
 
@@ -60,7 +61,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     async with AsyncSessionLocal() as db:
         await reconcile_orphan_runs(db)
     start_scheduler()
+    await listener.start()
     yield
+    await listener.stop()
     stop_scheduler()
 
 

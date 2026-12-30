@@ -243,6 +243,13 @@ chmod 600 "$ENV_FILE"
 # nginx (www-data) needs to traverse the tree down to dist/.
 chmod o+x "$INSTALL_DIR" "$FRONTEND_DIR"
 
+# Hearing the names devices announce takes the DHCP port, below 1024. Granted
+# only to those who turned it on.
+listener_capability=""
+if grep -qiE '^DHCP_LISTENER_ENABLED=.?(true|1|yes)' "$ENV_FILE"; then
+  listener_capability="AmbientCapabilities=CAP_NET_BIND_SERVICE"
+fi
+
 UNIT="/etc/systemd/system/${SERVICE_NAME}.service"
 log "Writing $UNIT"
 cat >"$UNIT" <<EOF
@@ -259,6 +266,7 @@ EnvironmentFile=$ENV_FILE
 ExecStart=$VENV/bin/uvicorn app.main:app --host 127.0.0.1 --port $BACKEND_PORT
 Restart=on-failure
 RestartSec=5
+$listener_capability
 
 # The scanner shells out to nmap. Without raw sockets nmap silently falls back
 # to a TCP connect scan: hosts and open ports are still found, but OS detection

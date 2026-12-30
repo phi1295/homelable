@@ -185,6 +185,8 @@ class Settings(BaseSettings):
     scanner_http_probe_enabled: bool = False
     scanner_http_verify_tls: bool = False
 
+    # Listen for the names devices announce when they join the network. Env-only.
+    dhcp_listener_enabled: bool = False
     status_checker_interval: int = 60
     # Master switch: off sends no probes at all. Env-only, so the UI cannot re-enable it.
     status_checker_enabled: bool = True

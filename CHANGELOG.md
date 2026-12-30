@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Device pages show their facts live from the inventory instead of holding a copy. Existing pages convert with one click and keep everything written in them.
 - A visual editor for documents: a toolbar and the finished page, no markdown.
+- Devices name themselves. A scan asks each one over mDNS and NetBIOS, and Homelable can listen for the names devices give when they join the network (`DHCP_LISTENER_ENABLED`, off by default). A name typed in Homelable fills a gap; a name the device announces replaces it. Earlier names are kept.
+- DNS names on a device, and names filled in from a pasted list or a file.
+
+### Changed
+
+- Reverse DNS only fills in a missing hostname. It no longer replaces one.
 
 ### Fixes
 

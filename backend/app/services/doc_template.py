@@ -154,6 +154,7 @@ def block_device_info(device: Any, **_: Any) -> str:
         ("Type", device_type(device)),
         ("Vendor / Model", vendor_model),
         ("Hostname", getattr(device, "hostname", None)),
+        *([("DNS names", ", ".join(dns))] if (dns := getattr(device, "dns_names", None)) else []),
         ("IP", getattr(device, "ip", None)),
         ("MAC", getattr(device, "mac", None)),
         ("IEEE", getattr(device, "ieee_address", None)),

@@ -133,6 +133,14 @@ SCANNER_HTTP_PROBE_ENABLED=true
 SCANNER_HTTP_VERIFY_TLS=false
 ```
 
+**Names:** a scan asks each device what it is called (mDNS and NetBIOS). A name you type fills a gap; a name the device announces replaces it, and the device keeps a list of its earlier names. Names from reverse DNS or a pasted list (Device Inventory → **Add names from a list**) only fill gaps. Nothing is ever changed on a device.
+
+Many smart devices say their name only when they join the network. To hear those, add this to `.env`:
+```env
+DHCP_LISTENER_ENABLED=true
+```
+It listens and never answers. It uses the DHCP server port (UDP 67), so leave it off on a machine that runs a DHCP server. On a bare metal install, run `scripts/install-baremetal.sh` again afterwards: it gives the service permission to use that port. In Docker it only works with host networking.
+
 **Root note:** SYN scans and OS detection need root. If a scan trips on permissions, run `scripts/run_scan.py` with `sudo`, or on Linux give nmap the `NET_RAW` capability. Full details in the [README](./README.md#network-scanner).
 
 ---

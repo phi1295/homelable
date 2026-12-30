@@ -108,6 +108,17 @@ def _reset_doc_search_probe():
     doc_search.reset_availability_cache()
 
 
+@pytest.fixture(autouse=True)
+def _no_name_probes(monkeypatch):
+    """No test sends a real packet to a made-up address (and waits for its answer)."""
+    from app.services import scanner
+
+    async def nobody_answers(ips):
+        return []
+
+    monkeypatch.setattr(scanner, "probe_names", nobody_answers)
+
+
 @pytest.fixture
 def no_syncs():
     """Turn every importer auto-sync off on a mocked ``settings``: a MagicMock

@@ -24,11 +24,16 @@ from app.schemas.scan import (
     InventoryDeviceCreate,
     InventoryDeviceResponse,
     InventoryDeviceUpdate,
+    NameListenerStatus,
+    NameListRequest,
+    NameListResponse,
     ScanRunResponse,
 )
 from app.services import device_approval
 from app.services.canvas_presence import with_canvas_counts
 from app.services.device_merge import merge_devices
+from app.services.device_names import import_list
+from app.services.dhcp_listener import listener
 from app.services.discovery_sources import add_source
 from app.services.doc_links import freeze_live_documents, unlink_documents
 from app.services.inventory_sync import find_device_for, ip_tokens, merge_properties, merge_services
@@ -468,6 +473,29 @@ async def delete_pending(
 async def list_hidden(db: AsyncSession = Depends(get_db), _: str = Depends(get_current_user)) -> list[InventoryDevice]:
     result = await db.execute(select(InventoryDevice).where(InventoryDevice.status == "hidden"))
     return await with_canvas_counts(db, list(result.scalars().all()))
+
+
+@router.post("/names", response_model=NameListResponse)
+async def import_names(
+    body: NameListRequest,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(get_current_user),
+) -> dict[str, int]:
+    """Name devices from a pasted list, by MAC then IP. Only devices without a name are changed."""
+    result = await import_list(db, body.text)
+    await db.commit()
+    return result
+
+
+@router.get("/names/listener", response_model=NameListenerStatus)
+async def name_listener_status(_: str = Depends(get_current_user)) -> NameListenerStatus:
+    return NameListenerStatus(
+        enabled=settings.dhcp_listener_enabled,
+        listening=listener.listening,
+        error=listener.error,
+        heard=listener.heard,
+        last_heard=datetime.fromtimestamp(listener.last_heard, timezone.utc) if listener.last_heard else None,
+    )
 
 
 @router.get("/pending/{device_id}/proxmox-children", response_model=list[InventoryDeviceResponse])

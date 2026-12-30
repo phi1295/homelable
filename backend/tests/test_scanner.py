@@ -955,8 +955,8 @@ async def test_run_scan_mdns_fills_hostname_nmap_could_not_resolve(mem_db):
 
 
 @pytest.mark.asyncio
-async def test_run_scan_mdns_does_not_overwrite_resolved_hostname(mem_db):
-    """A hostname reverse DNS already gave the row is kept over the mDNS one."""
+async def test_run_scan_mdns_overrides_reverse_dns(mem_db):
+    """The device speaking for itself beats what a DNS server says about it."""
     nmap_host = {"ip": "192.168.1.11", "hostname": "nas.lan", "mac": None, "os": None, "open_ports": []}
     mdns_host = {"ip": "192.168.1.11", "hostname": "nas-bonjour.local.", "mac": None, "os": None, "open_ports": []}
     await _scan_nmap_and_mdns(mem_db, [nmap_host], [mdns_host])
@@ -966,14 +966,15 @@ async def test_run_scan_mdns_does_not_overwrite_resolved_hostname(mem_db):
             sa_select(InventoryDevice).where(InventoryDevice.ip == "192.168.1.11")
         )).scalar_one()
 
-    assert row.hostname == "nas.lan"
+    assert row.hostname == "nas-bonjour.local"
+    assert row.label == "nas-bonjour"
 
 
 @pytest.mark.asyncio
-async def test_fill_missing_hostname_matches_ip_tokens_not_substrings(mem_db):
+async def test_heard_names_match_ip_tokens_not_substrings(mem_db):
     """A 10.0.0.4 mDNS answer must not name the 10.0.0.40 row; a multi-address
     row is matched on any of its tokens; hidden rows are left alone."""
-    from app.services.scanner import fill_missing_hostname
+    from app.services.device_names import Heard, apply_heard
 
     async with mem_db() as session:
         session.add_all([
@@ -984,9 +985,8 @@ async def test_fill_missing_hostname_matches_ip_tokens_not_substrings(mem_db):
         await session.commit()
 
     async with mem_db() as session:
-        assert await fill_missing_hostname(session, "10.0.0.4", "router.local") is True
-        assert await fill_missing_hostname(session, "10.0.0.4", "") is False
-        assert await fill_missing_hostname(session, "10.0.0.4", None) is False
+        assert await apply_heard(session, [Heard("mdns", "router.local", ip="10.0.0.4")]) == 1
+        assert await apply_heard(session, [Heard("mdns", "", ip="10.0.0.4")]) == 0
         await session.commit()
 
     async with mem_db() as session:
@@ -2025,7 +2025,7 @@ async def test_process_host_still_updates_by_ip_when_scan_has_no_mac(mem_db):
     assert outcome == "updated"
     assert len(devices) == 1
     assert devices[0].mac == "aa:bb:cc:dd:ee:04"
-    assert devices[0].hostname == "refreshed-name"
+    assert devices[0].hostname == "old-name"  # reverse DNS only fills a gap
 
 
 @pytest.mark.asyncio
@@ -2185,5 +2185,5 @@ async def test_process_host_matches_a_legacy_unpadded_mac(mem_db):
 
     assert outcome == "updated"
     assert [(d.id, d.mac, d.hostname) for d in devices] == [
-        ("d1", "02:c4:b5:83:1a:71", "new-name"),
+        ("d1", "02:c4:b5:83:1a:71", "old-name"),
     ]

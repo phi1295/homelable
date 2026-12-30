@@ -298,6 +298,8 @@ async def merge_devices(
         # discovered=: a loser's fingerprint guess never repaints the winner's curated fields.
         winner.services = merge_services(winner.services, loser.services, discovered=True)
         winner.properties = merge_properties(winner.properties, loser.properties)
+        winner.dns_names = list(dict.fromkeys([*(winner.dns_names or []), *(loser.dns_names or [])]))
+        winner.announced_names = {**(loser.announced_names or {}), **(winner.announced_names or {})}
         winner.show_hardware = winner.show_hardware or loser.show_hardware
         for source in add_source(loser.discovery_sources, loser.discovery_source):
             winner.discovery_sources = add_source(winner.discovery_sources, source)

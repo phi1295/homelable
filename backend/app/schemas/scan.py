@@ -1,7 +1,8 @@
+import re
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.racks import RACK_COLUMNS, hex_color_or_none
 
@@ -38,6 +39,11 @@ class InventoryDeviceResponse(BaseModel):
     label: str | None = None
     type: str | None = None
     notes: str | None = None
+    # DNS names the user recorded; the names the device announced, by source; and
+    # what it was called before. The last two are read-only.
+    dns_names: list[str] | None = None
+    announced_names: dict[str, Any] | None = None
+    name_history: list[Any] | None = None
     cpu_count: int | None = None
     cpu_model: str | None = None
     ram_gb: float | None = None
@@ -173,6 +179,7 @@ class InventoryDeviceUpdate(BaseModel):
     services: list[Any] | None = None
     properties: list[Any] | None = None
     notes: str | None = None
+    dns_names: list[str] | None = None
     cpu_count: int | None = None
     cpu_model: str | None = None
     ram_gb: float | None = None
@@ -218,6 +225,15 @@ class InventoryDeviceUpdate(BaseModel):
             return None
         return [p for p in v if isinstance(p, dict) and p.get("id")]
 
+    @field_validator("dns_names")
+    @classmethod
+    def _tidy_dns_names(cls, v: list[str] | None) -> list[str] | None:
+        """One bare name each: a pasted address loses its scheme and path."""
+        if v is None:
+            return None
+        names = [re.sub(r"^[a-z]+://", "", name.strip(), flags=re.IGNORECASE).split("/")[0] for name in v]
+        return list(dict.fromkeys(name.lower().rstrip(".")[:253] for name in names if name))[:50]
+
 
 class ScanRunResponse(BaseModel):
     id: str
@@ -231,3 +247,24 @@ class ScanRunResponse(BaseModel):
     error: str | None
 
     model_config = {"from_attributes": True}
+
+
+class NameListRequest(BaseModel):
+    text: str = Field(max_length=500_000)
+
+
+class NameListResponse(BaseModel):
+    read: int
+    named: int
+    already_named: int
+    not_found: int
+
+
+class NameListenerStatus(BaseModel):
+    """Whether Homelable hears devices announce themselves, and if not, why."""
+
+    enabled: bool
+    listening: bool
+    error: str | None = None
+    heard: int = 0
+    last_heard: datetime | None = None
