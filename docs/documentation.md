@@ -133,7 +133,10 @@ backup all read it.
   untouched.
 - `markdown.ts` → `canEditVisually` guards every page. On opening it reads the
   page in, writes it out and compares what the two mean. A page that would lose
-  something (a footnote, for one) opens in the plain text editor instead.
+  something (a picture that is itself a link, for one) opens to read, and the
+  plain text editor is behind **Advanced**.
+- `paste.ts` turns pasted markdown into formatted text. `plainText.ts` shows a
+  line of a page as words wherever the finished page is not drawn.
 - The frontmatter is kept to the byte. Title, tags, importance and review
   interval are a form above the text.
 - A link picked from the list is written by id, so a rename never breaks it.

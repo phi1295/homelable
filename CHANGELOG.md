@@ -17,13 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The directory: one page of links to every site and service, open without signing in. `DIRECTORY_NAME=directory.local` announces that name on the network.
 - A Smart TV device type.
 - DNS names on a device, and names filled in from a pasted list or a file.
+- Pasted markdown becomes formatted text.
+- Footnotes, links named at the end of a page, and line breaks of every kind can be edited in the visual editor.
 
 ### Changed
 
+- A page the visual editor would damage opens to read, with the reason. The text editor is behind Advanced.
+- Search results, links to a page and the changes in a page's history show words, not markdown.
 - Reverse DNS only fills in a missing hostname. It no longer replaces one.
 
 ### Fixes
 
+- A command inside a numbered step gained a space each time the page was saved.
+- Two line breaks in a row, or one at the end of a paragraph, were lost on saving.
+- Text that begins like a heading or a list ("1. of 4") turned into one on saving.
 - Checklist boxes on a finished page can be ticked.
 - Hidden comments no longer print on the page, and note boxes are drawn as boxes.
 
