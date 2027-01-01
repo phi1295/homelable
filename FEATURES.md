@@ -143,13 +143,52 @@ It listens and never answers. It uses the DHCP server port (UDP 67), so leave it
 
 **This machine's own services (bare metal):** the installer adds a helper that lists what systemd runs, which ports are open, and which web address Caddy sends to each. Homelable asks when you open it, when you press Refresh in Device Inventory, after a scan, and once a day. The helper runs as root because only root can see which service owns a port. It takes no input, changes nothing, runs for a second or two, and leaves out command lines and the rest of Caddy's settings. Read it in `scripts/host-services/host-services.py`, or see its answer with `sudo python3 -I scripts/host-services/host-services.py`. To leave it out, install with `SKIP_HOST_SERVICES=1`. Web addresses need Caddy's admin API, which is on by default.
 
-**Directory:** `/api/v1/directory` is a page of links to every site and service by name. Anyone who can reach Homelable can open it without signing in. It shows names, descriptions, links and device names, nothing else. Choose what it lists, and the text under each name, in a service's own form. Turn it off with `DIRECTORY_ENABLED=false`.
+**Nightly scan:** Homelable scans the saved ranges every night at 02:00, the same scan as the button. Change the time with `NIGHTLY_SCAN=03:15`, or leave it empty to turn it off. A device not seen for 14 days is marked missing in Device Inventory. Nothing is ever deleted for you.
 
-To open it at `http://directory.local`, set `DIRECTORY_NAME=directory.local` in `.env` and point that name at the page in your web server. For Caddy:
+**Directory:** `/api/v1/directory` is one page for everything people use at home. Anyone who can reach Homelable can open it without signing in.
+- **Open something** has a card for each site and device: its name, what it is for, and a button to open it or a line on how to use it.
+- **Details** lists everything running on this machine with its port and status, and the other devices. It is open to the same people, so keep the page inside your network.
+
+To arrange it, choose **Directory** in the sidebar. Drag cards between groups, change names, descriptions, icons and links, hide what nobody needs, and preview the page as a visitor on a computer or phone. The list at the bottom says why something has no card, with a button to add it. Until you save for the first time, Homelable sorts the cards itself. After that your arrangement stays, and new finds wait in **Needs a name**, which visitors don't see. Turn the page off with `DIRECTORY_ENABLED=false`.
+
+On a bare metal install the same list is a command: `directory`, or `directory photos` to search. It needs no password and works while Homelable is stopped.
+
+To open the page at `http://directory.local`, set `DIRECTORY_NAME=directory.local` in `.env` and point that name at it in your web server. For Caddy, this shows the page, guides and their pictures, and refuses everything else:
 ```
+(homelable_directory) {
+	@directory_page {
+		method GET
+		path /
+	}
+	handle @directory_page {
+		rewrite * /api/v1/directory
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	@directory_guide {
+		method GET
+		path_regexp ^/guide/[a-z0-9-]+$
+	}
+	handle @directory_guide {
+		rewrite * /api/v1/directory{path}
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	@directory_picture {
+		method GET
+		path_regexp ^/api/v1/media/[0-9a-f]+\.(png|jpg|webp|svg|pdf)$
+	}
+	handle @directory_picture {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}
+
 http://directory.local {
-	rewrite * /api/v1/directory
-	reverse_proxy 127.0.0.1:8000
+	import homelable_directory
 }
 ```
 Use the port your backend runs on. `.local` names work only on the local network, not over a VPN.
