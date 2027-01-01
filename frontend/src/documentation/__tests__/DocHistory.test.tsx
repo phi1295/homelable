@@ -44,7 +44,7 @@ function backlink(overrides: Partial<DocBacklink> = {}): DocBacklink {
     title: 'Backup runbook',
     kind: 'page',
     label: 'NAS',
-    context: 'Runs nightly against [[NAS]].',
+    context: 'Runs nightly against NAS.',
     count: 1,
     ...overrides,
   }
@@ -179,7 +179,7 @@ describe('DocViewer — backlinks', () => {
 
     expect(screen.getByText('Linked from (1)')).toBeTruthy()
     expect(screen.getByText('Backup runbook')).toBeTruthy()
-    expect(screen.getByText('Runs nightly against [[NAS]].')).toBeTruthy()
+    expect(screen.getByText('Runs nightly against NAS.')).toBeTruthy()
   })
 
   it('opens the linking document', () => {

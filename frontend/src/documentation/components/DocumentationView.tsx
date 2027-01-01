@@ -676,7 +676,7 @@ export function DocumentationView() {
             size="xs"
             variant="ghost"
             className="cursor-pointer gap-1 px-1.5"
-            title="Download every document as a zip of Markdown files"
+            title="Download every document as a zip of .md files"
             disabled={exporting || docs.length === 0}
             onClick={() => void handleExportAll()}
           >

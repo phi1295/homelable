@@ -3,6 +3,7 @@ import { Menu } from '@base-ui/react/menu'
 import { Clock, Download, Ellipsis, History, House, Link2, Pencil, Plus, Radio, RefreshCw, Star, Trash2, X } from 'lucide-react'
 
 import type { ServiceInfo } from '@/types'
+import { plainLine } from '../plainText'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { isOverdue, parseFrontmatter } from '../frontmatter'
@@ -269,7 +270,7 @@ export function DocViewer({
           <Button
             size="icon-xs"
             variant="ghost"
-            title="Download this document as Markdown"
+            title="Download this page as an .md file"
             aria-label="Download this document"
             onClick={onDownload}
             className="cursor-pointer"
@@ -429,7 +430,7 @@ export function DocViewer({
                       )}
                     </span>
                     <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-                      {link.context}
+                      {plainLine(link.context)}
                     </span>
                   </button>
                 </li>

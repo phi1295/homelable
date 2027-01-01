@@ -107,7 +107,7 @@ export const STEPS: TourStep[] = [
   {
     id: 'docs-write',
     title: 'Start from a template',
-    body: 'New document opens a template picker — Runbook, Incident, Decision (ADR), Network overview and more, each with its sections already laid out. Write in Markdown, type [[ to link another document, and every page lists what links back to it. Earlier versions stay one click away.',
+    body: 'New document opens a template picker — Runbook, Incident, Decision (ADR), Network overview and more, each with its sections already laid out. Write as you would in Word, link to other pages with a button, and every page lists what links back to it. Earlier versions stay one click away.',
     anchor: '[data-tour="docs-new"]',
     placement: 'right',
     action: 'openDocumentation',

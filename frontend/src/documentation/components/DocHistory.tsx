@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { formatRelative, formatTimestamp } from '@/utils/timeFormat'
 import { collapseDiff, diffLines, diffStat } from '../diff'
+import { plainPage } from '../plainText'
 import { Markdown } from '../markdown/Markdown'
 import type { DocRevision } from '../types'
 import type { LinkableDevice, LinkableDoc } from '../wikilinks'
@@ -121,9 +122,11 @@ export function RevisionPreview({
   const [showChanges, setShowChanges] = useState(false)
   // The diff reads old → new, so the current body is the "after" side: what the
   // reader wants is "what happened since this version", not how to undo it.
-  const rows = useMemo(() => collapseDiff(diffLines(body, currentBody)), [body, currentBody])
-  const stat = useMemo(() => diffStat(diffLines(body, currentBody)), [body, currentBody])
-  const identical = stat.added === 0 && stat.removed === 0
+  const changes = useMemo(() => diffLines(plainPage(body), plainPage(currentBody)), [body, currentBody])
+  const rows = useMemo(() => collapseDiff(changes), [changes])
+  const stat = useMemo(() => diffStat(changes), [changes])
+  const identical = body === currentBody
+  const sameWords = stat.added === 0 && stat.removed === 0
 
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
@@ -137,6 +140,8 @@ export function RevisionPreview({
         <span className="text-[10px] text-muted-foreground">
           {identical ? (
             'Identical to the current version'
+          ) : sameWords ? (
+            'Same words, different formatting'
           ) : (
             <>
               <span className="text-[var(--status-online,#39d353)]">+{stat.added}</span>{' '}
@@ -166,7 +171,7 @@ export function RevisionPreview({
       </div>
 
       {showChanges ? (
-        <div className="px-6 pb-16 pt-3 font-mono text-xs">
+        <div className="px-6 pb-16 pt-3 text-sm">
           {rows.map((row, index) => {
             if (row.kind === 'gap') {
               return (

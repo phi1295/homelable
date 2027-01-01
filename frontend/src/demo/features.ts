@@ -28,7 +28,7 @@ const FEATURES = {
   },
   'docs-export': {
     title: 'Export all',
-    description: 'Downloads the whole documentation as a zip of Markdown files, folders included. In this demo, each page can still be downloaded on its own.',
+    description: 'Downloads the whole documentation as a zip of .md files, folders included. In this demo, each page can still be downloaded on its own.',
     docsHref: `${REPO}/docs/documentation.md`,
   },
   'docs-upload': {

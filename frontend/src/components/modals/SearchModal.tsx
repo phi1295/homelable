@@ -4,6 +4,7 @@ import { Search } from 'lucide-react'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { DEMO } from '@/demo/mode'
 import { documentsApi, scanApi } from '@/api/client'
+import { plainLine } from '@/documentation/plainText'
 import type { DocSearchHit } from '@/documentation/types'
 import type { InventoryEntry } from '@/components/modals/InventoryDeviceModal'
 
@@ -183,7 +184,7 @@ export function SearchModal({ open, onClose, onOpenInventory, onOpenDocument }: 
                     reason a body search beats scanning the tree by eye. */}
                 {hit.snippet && (
                   <span className="text-xs text-muted-foreground shrink-0 max-w-[45%] truncate">
-                    {hit.snippet}
+                    {plainLine(hit.snippet)}
                   </span>
                 )}
               </li>
