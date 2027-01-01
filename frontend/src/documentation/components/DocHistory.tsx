@@ -86,6 +86,9 @@ export function DocHistoryRail({ revisions, activeId, loading, onSelect, onClose
               <span className="block truncate text-[10px] text-muted-foreground">
                 {formatRelative(revision.saved_at)} · {size(revision.size)}
               </span>
+              {revision.note && (
+                <span className="mt-0.5 line-clamp-3 whitespace-pre-line text-[11px] text-muted-foreground">{revision.note}</span>
+              )}
             </button>
           </li>
         ))}
@@ -171,6 +174,23 @@ export function RevisionPreview({
       </div>
 
       {showChanges ? (
+        <Changes rows={rows} />
+      ) : (
+        <Markdown
+          body={body}
+          docs={docs}
+          devices={devices}
+          onOpenDoc={onOpenDoc}
+          className="w-full px-6 pb-16 pt-2 text-sm"
+        />
+      )}
+    </div>
+  )
+}
+
+/** What was added and taken away between two versions. */
+export function Changes({ rows }: { rows: ReturnType<typeof collapseDiff> }) {
+  return (
         <div className="px-6 pb-16 pt-3 text-sm">
           {rows.map((row, index) => {
             if (row.kind === 'gap') {
@@ -197,15 +217,5 @@ export function RevisionPreview({
             )
           })}
         </div>
-      ) : (
-        <Markdown
-          body={body}
-          docs={docs}
-          devices={devices}
-          onOpenDoc={onOpenDoc}
-          className="w-full px-6 pb-16 pt-2 text-sm"
-        />
-      )}
-    </div>
   )
 }

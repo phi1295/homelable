@@ -4,6 +4,7 @@ import { documentsApi } from '@/api/client'
 import type { ServiceInfo } from '@/types'
 import { DEMO } from '@/demo/mode'
 import { isOverdue, withTags } from './frontmatter'
+import { NotSaved, withSecrets } from './secrets'
 import { isDescendant } from './tree'
 import type {
   Doc,
@@ -142,6 +143,9 @@ export interface DocsState {
   draft: string | null
   dirty: boolean
   saving: boolean
+  /** Why the page is being changed. Optional, kept in its history. */
+  note: string
+  setNote: (note: string) => void
   /** A recovered draft awaiting the user's yes or no. */
   pendingDraft: string | null
 
@@ -164,6 +168,8 @@ export interface DocsState {
   filter: string
 
   loadDocs: () => Promise<void>
+  /** Show a page the server just answered with, here and in the tree. */
+  replaceDoc: (doc: Doc) => void
   open: (id: string) => Promise<void>
   /** Open the document describing a device, writing one first if it has none. */
   openForDevice: (deviceId: string, fallbackTitle?: string) => Promise<boolean>
@@ -265,6 +271,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
   draft: null,
   dirty: false,
   saving: false,
+  note: '',
   pendingDraft: null,
 
   revisions: [],
@@ -298,6 +305,12 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       set({ loading: false, loaded: true, loadError: message(error, 'Could not load documents') })
     }
   },
+
+  replaceDoc: (doc) =>
+    set((state) => ({
+      openDoc: state.openDoc?.id === doc.id ? doc : state.openDoc,
+      docs: state.docs.map((d) => (d.id === doc.id ? { ...d, ...doc } : d)),
+    })),
 
   open: async (id) => {
     previewRequest++
@@ -513,9 +526,11 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
     }
   },
 
+  setNote: (note) => set({ note }),
+
   startEdit: () => {
     const doc = get().openDoc
-    if (doc) set({ draft: doc.body, dirty: false })
+    if (doc) set({ draft: doc.body, dirty: false, note: '' })
   },
 
   setDraft: (body) => {
@@ -533,20 +548,24 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
   save: async () => {
     const { openDoc, draft } = get()
     if (!openDoc || draft === null) return false
+    const note = get().note.trim()
     set({ saving: true })
     try {
-      const { data } = await documentsApi.update(openDoc.id, { body: draft })
+      const { data } = await withSecrets((secrets) =>
+        documentsApi.update(openDoc.id, { body: draft, ...(note && { revision_note: note }), ...(secrets && { secrets }) }),
+      )
       clearDraft(openDoc.id)
       set((state) => ({
         openDoc: data,
         draft: data.body,
         dirty: false,
         saving: false,
+        note: '',
         docs: state.docs.map((d) => (d.id === data.id ? { ...d, ...data } : d)),
       }))
       return true
     } catch (error) {
-      set({ saving: false, loadError: message(error, 'Could not save') })
+      set({ saving: false, loadError: error instanceof NotSaved ? null : message(error, 'Could not save. Your text is still here.') })
       return false
     }
   },
@@ -580,6 +599,9 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
         docs: [...state.docs, data],
         openDoc: data.kind === 'folder' ? state.openDoc : data,
       }))
+      // Guides and records go in a folder of their own, which may be new too.
+      if (data.parent_id && !get().docs.some((d) => d.id === data.parent_id)) await get().loadDocs()
+      if (data.parent_id && !input.parentId && !get().expanded.includes(data.parent_id)) get().setExpanded([...get().expanded, data.parent_id])
       return data
     } catch (error) {
       set({ loadError: message(error, 'Could not create that document') })
@@ -746,7 +768,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
   closeRevisionPreview: () => set({ revisionPreview: null }),
 
   restore: async (id, revisionId) => {
-    const { data } = await documentsApi.restore(id, revisionId)
+    const { data } = await withSecrets((secrets) => documentsApi.restore(id, revisionId, secrets))
     clearDraft(id)
     set((state) => ({
       openDoc: data,

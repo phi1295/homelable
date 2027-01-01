@@ -116,8 +116,8 @@ function device(id: string): InventoryEntry {
   return found
 }
 
-function record(state: State, doc: Doc, reason: DocRevision['reason']): void {
-  state.revisions.unshift({ id: generateUUID(), document_id: doc.id, title: doc.title, reason, saved_at: now(), size: doc.body.length, body: doc.body })
+function record(state: State, doc: Doc, reason: DocRevision['reason'], note: string | null = null): void {
+  state.revisions.unshift({ id: generateUUID(), document_id: doc.id, title: doc.title, reason, note, saved_at: now(), size: doc.body.length, body: doc.body })
   const kept = state.revisions.filter((r) => r.document_id === doc.id).slice(0, REVISION_LIMIT)
   state.revisions = state.revisions.filter((r) => r.document_id !== doc.id || kept.includes(r))
 }
@@ -182,7 +182,7 @@ function updateDoc(state: State, doc: Doc, data: Payload): Doc {
     doc.parent_id = parentId
   }
   if (typeof data.body === 'string' && data.body !== doc.body) {
-    record(state, doc, 'edit')
+    record(state, doc, 'edit', String(data.revision_note ?? '').trim() || null)
     applyBody(doc, data.body)
     doc.edited_at = now()
   }

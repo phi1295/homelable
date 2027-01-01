@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, BookOpen, ChevronDown, ChevronRight, FilePlus, FolderPlus, House, Link2, Radio, Search, X } from 'lucide-react'
+import { Archive, BookOpen, ChevronDown, ChevronRight, FilePlus, FileUp, FolderPlus, House, Link2, Radio, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { docsviewApi, scanApi } from '@/api/client'
+import { docsviewApi, documentsApi, scanApi } from '@/api/client'
 import { DEMO } from '@/demo/mode'
 import { showDemoNotice } from '@/demo/store'
 import { InventoryDeviceModal } from '@/components/modals/InventoryDeviceModal'
@@ -19,6 +19,7 @@ import { formatRelative } from '@/utils/timeFormat'
 import { downloadAllDocs, downloadDoc } from '../export'
 import { isOverdue } from '../frontmatter'
 import { dismissHomepageBanner, isHomepageBannerDismissed } from '../homepageBanner'
+import { NotSaved } from '../secrets'
 import { driftedIds, useDocsStore } from '../store'
 import {
   buildDeviceTree,
@@ -31,10 +32,15 @@ import {
 import { GROUP_BY_LABELS, type GroupBy, type TreeLeaf, type UpdatePreview } from '../types'
 import { DocTreeGroups, DocTreeItem, type CreateInFolder, type TreeDnd } from './DocTree'
 import { DocViewer } from './DocViewer'
+import { GuideBar } from './GuideBar'
+import { ImportModal } from './ImportModal'
 import { MigrateNotesBanner } from './MigrateNotesBanner'
 import { NewDocMenu } from './NewDocMenu'
+import { ProposalReview } from './ProposalReview'
 import { RegenerateDocModal } from './RegenerateDocModal'
+import { SecretsModal } from './SecretsModal'
 import { SetHomepageModal } from './SetHomepageModal'
+import { TrashModal } from './TrashModal'
 import { UpdateFromDeviceModal } from './UpdateFromDeviceModal'
 
 // Loaded on the first edit: reading a page should not wait for the editor.
@@ -74,6 +80,8 @@ export function DocumentationView() {
     draft,
     dirty,
     saving,
+    note,
+    setNote,
     pendingDraft,
     startEdit,
     setDraft,
@@ -137,6 +145,8 @@ export function DocumentationView() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [trashOpen, setTrashOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [homepageConfirm, setHomepageConfirm] = useState(false)
   const [settingHome, setSettingHome] = useState(false)
   const [homeBannerDismissed, setHomeBannerDismissed] = useState(() => isHomepageBannerDismissed())
@@ -197,6 +207,7 @@ export function DocumentationView() {
 
   const libraryItems = useMemo(() => filterTree(buildLibraryTree(docs), filter), [docs, filter])
   const starred = useMemo(() => new Set(docs.filter((d) => d.starred).map((d) => d.id)), [docs])
+  const suggested = useMemo(() => docs.filter((d) => d.proposed), [docs])
   const homepage = useMemo(() => docs.find((d) => d.is_homepage) ?? null, [docs])
   const linkableDevices = useMemo(
     () => devices.map((d) => ({ id: d.id, label: deviceLabel(d) })),
@@ -297,13 +308,14 @@ export function DocumentationView() {
 
   const handleSave = useCallback(async () => {
     if (await save()) toast.success('Saved')
+    else if (useDocsStore.getState().loadError) toast.error(useDocsStore.getState().loadError)
   }, [save])
 
   const handleDelete = useCallback(async () => {
     if (!openDoc) return
-    if (!window.confirm(`Delete “${openDoc.title}”? Its history goes with it.`)) return
+    if (!window.confirm(DEMO ? `Delete “${openDoc.title}”?` : `Move “${openDoc.title}” to the Trash? You can restore it from there.`)) return
     await remove(openDoc.id)
-    toast.success('Document deleted')
+    toast.success(DEMO ? 'Document deleted' : 'Moved to the Trash')
   }, [openDoc, remove])
 
   // Taking the homepage from another page is asked first; the first one is not.
@@ -346,6 +358,16 @@ export function DocumentationView() {
       toast.error('Could not export the documentation')
     } finally {
       setExporting(false)
+    }
+  }, [])
+
+  const handleCopyInstructions = useCallback(async () => {
+    try {
+      const { data } = await documentsApi.aiInstructions()
+      if (!(await copyToClipboard(data.text))) throw new Error('blocked')
+      toast.success('Copied. Paste it into the AI tool first, then ask for the record.')
+    } catch {
+      toast.error('Could not copy the instructions')
     }
   }, [])
 
@@ -445,7 +467,12 @@ export function DocumentationView() {
       if (!window.confirm(`Restore the version from ${when}? The current body is saved to the history first.`)) {
         return
       }
-      await restore(openDoc.id, revisionId)
+      try {
+        await restore(openDoc.id, revisionId)
+      } catch (error) {
+        if (!(error instanceof NotSaved)) toast.error('Could not restore that version')
+        return
+      }
       toast.success('Version restored — the body it replaced is in the history')
     },
     [openDoc, restore, revisions],
@@ -671,7 +698,20 @@ export function DocumentationView() {
           />
         </div>
 
-        <div className="flex items-center gap-1 border-t border-border px-2 py-1.5">
+        {!DEMO && (
+          <div className="flex flex-wrap items-center gap-1 border-t border-border px-2 pt-1.5">
+            <Button size="xs" variant="ghost" className="cursor-pointer gap-1 px-1.5" title="Make pages from pasted text or files" onClick={() => setImportOpen(true)}>
+              <FileUp size={12} /> Import
+            </Button>
+            <Button size="xs" variant="ghost" className="cursor-pointer gap-1 px-1.5" title="Deleted pages" onClick={() => setTrashOpen(true)}>
+              <Trash2 size={12} /> Trash
+            </Button>
+            <Button size="xs" variant="ghost" className="cursor-pointer gap-1 px-1.5" title="What to paste into an AI tool before it writes a record" onClick={() => void handleCopyInstructions()}>
+              <Sparkles size={12} /> Copy AI instructions
+            </Button>
+          </div>
+        )}
+        <div className={cn('flex items-center gap-1 px-2 py-1.5', DEMO && 'border-t border-border')}>
           <Button
             size="xs"
             variant="ghost"
@@ -804,6 +844,23 @@ export function DocumentationView() {
           </div>
         )}
 
+        {suggested.length > 0 && !openDoc?.proposed && draft === null && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-border bg-primary/5 px-4 py-1.5 text-xs">
+            <Sparkles size={13} className="shrink-0 text-primary" />
+            <span>A change to a guide is waiting for you:</span>
+            {suggested.map((d) => (
+              <Button key={d.id} size="xs" variant="secondary" className="cursor-pointer" onClick={() => void open(d.id)}>{d.title}</Button>
+            ))}
+          </div>
+        )}
+
+        {openDoc && draft === null && !revisionPreview && !DEMO && openDoc.kind !== 'folder' && (
+          <>
+            <GuideBar key={openDoc.id} doc={openDoc} />
+            {openDoc.proposed && <ProposalReview key={`p${openDoc.id}`} doc={openDoc} />}
+          </>
+        )}
+
         {openDoc && draft === null && (
           <DocViewer
             doc={openDoc}
@@ -870,6 +927,23 @@ export function DocumentationView() {
           />
           </Suspense>
         )}
+        {openDoc && draft !== null && dirty && (
+          <label className="flex items-center gap-2 border-t border-border px-4 py-2 text-xs">
+            <span className="shrink-0 text-muted-foreground">Why this change?</span>
+            <Input
+              value={note}
+              maxLength={1000}
+              onChange={(event) => setNote(event.target.value)}
+              onKeyDown={(event) => { if (event.key === 'Enter') void handleSave() }}
+              placeholder="Optional. Kept in the page’s history."
+              className="h-7 text-xs"
+            />
+          </label>
+        )}
+
+        <SecretsModal />
+        <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} />
+        <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
 
         <InventoryDeviceModal
           factsOnly

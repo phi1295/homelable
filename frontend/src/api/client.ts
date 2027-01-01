@@ -573,7 +573,8 @@ export const directoryApi = {
 }
 
 /** The page of links to every site. Opens without signing in. */
-export const DIRECTORY_URL = `${API_BASE_URL}/directory`
+// With its slash, so the links to guides on it lead somewhere.
+export const DIRECTORY_URL = `${API_BASE_URL}/directory/`
 
 export const documentsApi = {
   /** The page of one service, written first if it has none. */
@@ -598,6 +599,7 @@ export const documentsApi = {
     design_id?: string | null
     template_id?: string | null
     body?: string
+    secrets?: import('@/documentation/types').SecretsAnswer
   }) => api.post<import('@/documentation/types').Doc>('/documents', data),
   update: (
     id: string,
@@ -611,6 +613,8 @@ export const documentsApi = {
       is_homepage?: boolean
       reviewed?: boolean
       resync_facts?: boolean
+      revision_note?: string
+      secrets?: import('@/documentation/types').SecretsAnswer
     },
   ) => api.patch<import('@/documentation/types').Doc>(`/documents/${id}`, data),
   delete: (id: string) => api.delete(`/documents/${id}`),
@@ -620,8 +624,24 @@ export const documentsApi = {
     api.get<import('@/documentation/types').DocRevision & { body: string }>(
       `/documents/revisions/${revisionId}`,
     ),
-  restore: (id: string, revisionId: string) =>
-    api.post<import('@/documentation/types').Doc>(`/documents/${id}/revisions/${revisionId}/restore`),
+  restore: (id: string, revisionId: string, secrets?: import('@/documentation/types').SecretsAnswer) =>
+    api.post<import('@/documentation/types').Doc>(
+      `/documents/${id}/revisions/${revisionId}/restore`, ...(secrets ? [{ secrets }] : []),
+    ),
+  setGuide: (id: string, data: { on: boolean; card?: string | null; secrets?: 'not' }) =>
+    api.put<import('@/documentation/types').Doc>(`/documents/${id}/guide`, data),
+  proposals: (id: string) =>
+    api.get<import('@/documentation/types').DocProposal[]>(`/documents/${id}/proposals`),
+  acceptProposal: (id: string, proposalId: string, secrets?: import('@/documentation/types').SecretsAnswer) =>
+    api.post<import('@/documentation/types').Doc>(`/documents/${id}/proposals/${proposalId}/accept`, { secrets }),
+  refuseProposal: (id: string, proposalId: string) => api.delete(`/documents/${id}/proposals/${proposalId}`),
+  trash: () => api.get<import('@/documentation/types').TrashEntry[]>('/documents/trash'),
+  restoreTrash: (entryId: string) => api.post<string[]>(`/documents/trash/${entryId}/restore`),
+  deleteForGood: (entryId: string) => api.delete(`/documents/trash/${entryId}`),
+  emptyTrash: () => api.delete('/documents/trash'),
+  import: (items: import('@/documentation/types').ImportItem[], check: boolean) =>
+    api.post<import('@/documentation/types').ImportResult[]>('/documents/import', { items, check }),
+  aiInstructions: () => api.get<{ text: string }>('/documents/ai-instructions'),
   backlinks: (id: string) =>
     api.get<import('@/documentation/types').DocBacklink[]>(`/documents/${id}/backlinks`),
   regenerate: (id: string) =>

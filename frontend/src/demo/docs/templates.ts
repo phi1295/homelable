@@ -119,6 +119,8 @@ const HEADINGS: Record<string, string[]> = {
   incident: ['Timeline', 'Impact', 'Root cause', 'Fix', 'What to change'],
   procedure: ['Goal', 'Prerequisites', 'Steps', 'Verification'],
   decision: ['Status', 'Context', 'Decision', 'Consequences'],
+  guide: ['What you want to do', 'Steps', 'Not working?'],
+  record: ['What it is', 'How to reach it', 'How it was built', 'Decisions', 'Data and backup', 'Known problems', 'Change log'],
   zone: ['Purpose', 'Members', 'Addressing', 'Access', 'Notes'],
 }
 

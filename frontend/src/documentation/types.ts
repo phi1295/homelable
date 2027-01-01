@@ -34,6 +34,12 @@ export interface DocumentSummary {
   drifted?: boolean
   /** The page shows its device's facts live instead of holding a copy. */
   live?: boolean
+  /** Open to visitors, who never sign in. */
+  is_guide?: boolean
+  /** Its address there, kept while it is off. */
+  guide_slug?: string | null
+  /** A change by an AI tool waits for the owner to look at it. */
+  proposed?: boolean
   reviewed_at?: string | null
   edited_at?: string | null
   facts_synced_at?: string | null
@@ -48,6 +54,59 @@ export interface Doc extends DocumentSummary {
   facts_snapshot?: Record<string, unknown> | null
   /** On a page about a service: the device whose form holds its facts. */
   facts_device_id?: string | null
+  /** The directory card this guide explains. */
+  guide_card?: { id: string } | null
+}
+
+/** Something on a page that looks like a password. `hint` is its first letters. */
+export interface SecretFinding {
+  line: number
+  what: string
+  hint: string
+  /** The words just before it. */
+  near: string
+}
+
+/** The owner's answer: it is not a password, or keep it on this private page anyway. */
+export type SecretsAnswer = 'not' | 'keep'
+
+/** A change waiting for the owner. */
+export interface DocProposal {
+  id: string
+  document_id: string
+  title: string
+  body: string
+  note?: string | null
+  source: string
+  created_at: string
+  /** The page was changed after this was written. */
+  outdated: boolean
+}
+
+export interface TrashEntry {
+  id: string
+  title: string
+  kind: DocKind
+  deleted_by: 'you' | 'ai' | 'restore'
+  deleted_at: string
+  inside: string[]
+}
+
+export interface ImportItem {
+  name: string
+  text: string
+  into?: string | null
+  secrets?: SecretsAnswer | null
+}
+
+export interface ImportResult {
+  name: string
+  title: string
+  record: boolean
+  error: string | null
+  secrets: SecretFinding[]
+  same_as: { id: string; title: string } | null
+  document_id: string | null
 }
 
 export interface DocRevision {
@@ -55,6 +114,8 @@ export interface DocRevision {
   document_id: string
   title: string
   reason: 'edit' | 'restore' | 'import' | 'migrate' | 'scaffold' | 'regenerate' | 'mcp' | 'sync'
+  /** Why this version was replaced, in the words of whoever did it. */
+  note?: string | null
   saved_at: string
   size: number
 }
@@ -138,6 +199,8 @@ export interface DocCoverage {
 /** Templates the "New document" menu offers. Mirrors `doc_template.py`. */
 export const DOC_TEMPLATES = [
   { id: 'blank', label: 'Blank page', hint: 'A title and nothing else' },
+  { id: 'guide', label: 'Guide', hint: 'Steps anyone at home can follow' },
+  { id: 'record', label: 'Project record', hint: 'How and why something was built' },
   { id: 'runbook', label: 'Runbook', hint: 'Trigger, steps, rollback' },
   { id: 'service', label: 'Service', hint: 'A service spanning hosts' },
   { id: 'network', label: 'Network overview', hint: 'Topology, subnets, routing' },
