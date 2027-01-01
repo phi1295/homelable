@@ -269,6 +269,7 @@ class InventoryDevice(Base):
     node_last_scan: datetime | None = None
     node_last_modified: datetime | None = None
     node_last_seen: datetime | None = None
+    missing: bool = False
 
 
 class InventoryDeviceLink(Base):
@@ -299,6 +300,21 @@ class HeardName(Base):
     name: Mapped[str] = mapped_column(String, nullable=False)
     ip: Mapped[str | None] = mapped_column(String, nullable=True)
     heard_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DirectoryState(Base):
+    """The directory page: how it is arranged, and what the machine's web server says about addresses. One row."""
+
+    __tablename__ = "directory_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    # See `app.services.directory_layout`. NULL until the page is first arranged by hand.
+    layout: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # The layout before the last save, and the names that save changed, for one undo.
+    previous: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # {device_id, patterns, checked_at}, from the host services helper.
+    facts: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ScanRun(Base):

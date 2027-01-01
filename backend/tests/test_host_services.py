@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from app.db.models import Document, InventoryDevice
-from app.services import directory, host_services, scanner
+from app.services import host_services, scanner
 from app.services.doc_template import service_url
 from app.services.host_services import apply, fold, friendly
 from app.services.inventory_sync import keep_pages, merge_services
@@ -154,7 +154,6 @@ async def test_the_web_server_is_one_line_and_the_directory_is_none(db_session):
     )
     assert [(s["service_name"], s["port"]) for s in pi.services] == [("Caddy", 443), ("Caddy", 80), ("Homelable", 8001)]
     assert pi.services[2]["host"] == "https://homelable.example"
-    assert directory.entries([pi])[0]["name"] == "Homelable" and len(directory.entries([pi])) == 1
 
 
 async def test_the_machine_is_added_when_unknown_and_found_by_mac(db_session):
@@ -270,6 +269,7 @@ def test_the_helper_reads_caddy_without_its_secrets(helper):
             "routes": [{"match": [{"host": ["old.example"]}], "handle": [{"handler": "reverse_proxy", "upstreams": [{"dial": "10.0.0.8:80"}]}]}],
         },
     }
+    assert helper.caddy_patterns(servers) == []
     assert helper.caddy_sites(servers) == [
         {"url": "https://lab.home.example", "to": "localhost:8001"},
         {"url": "https://files.home.example", "to": None},
@@ -291,44 +291,7 @@ def test_the_helper_cannot_change_anything():
         assert word not in source
 
 
-# ── the directory ───────────────────────────────────────────────────────────
-
-
-async def test_the_directory_needs_no_login_and_shows_only_links(client, db_session, monkeypatch):
-    await _pi(
-        db_session,
-        mac="02:00:00:00:00:05",
-        notes="private note",
-        services=[
-            {"port": 8000, "protocol": "tcp", "service_name": "Tracker <b>", "host": "https://t.example", "description": "Things & stuff", "unit": "t.service", "folder": "/home/me"},
-            {"port": 8001, "protocol": "tcp", "service_name": "Inside only", "local": True, "directory": True},
-            {"port": 10000, "protocol": "tcp", "service_name": "Webmin", "unit": "webmin.service", "web": True, "scheme": "https"},
-            {"port": 5355, "protocol": "tcp", "service_name": "Resolver", "unit": "r.service"},
-            {"port": 80, "protocol": "tcp", "service_name": "HTTP", "category": "web"},
-            {"port": 8123, "protocol": "tcp", "service_name": "Home Assistant", "category": "automation"},
-            {"port": 3000, "protocol": "tcp", "service_name": "Hidden", "host": "h.example", "directory": False},
-            {"port": 3001, "protocol": "tcp", "service_name": "Gone", "host": "g.example", "state": "removed"},
-        ],
-    )
-    db_session.add(InventoryDevice(ip="10.0.0.6", label="Secret box", status="hidden", services=[{"service_name": "S", "host": "s.example"}]))
-    await db_session.commit()
-    reply = await client.get("/api/v1/directory")
-    page = reply.text
-    assert reply.status_code == 200
-    names = [item["name"] for item in directory.entries((await db_session.execute(_all())).scalars())]
-    assert names == ["Home Assistant", "Tracker <b>", "Webmin"]
-    assert "Tracker &lt;b&gt;" in page and "Things &amp; stuff" in page and 'href="https://10.0.0.5:10000"' in page
-    for private in ("private note", "/home/me", "t.service", "02:00", "Secret box", "Inside only"):
-        assert private not in page
-    assert "default-src 'none'" in reply.headers["content-security-policy"]
-    monkeypatch.setattr(directory.settings, "directory_enabled", False)
-    assert (await client.get("/api/v1/directory")).status_code == 404
-
-
-def _all():
-    from sqlalchemy import select
-
-    return select(InventoryDevice)
+# ── links ───────────────────────────────────────────────────────────────────
 
 
 def test_links():

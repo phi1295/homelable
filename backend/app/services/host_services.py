@@ -15,7 +15,9 @@ import asyncio
 import json
 import logging
 import re
+import socket
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +27,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.database import AsyncSessionLocal
-from app.db.models import InventoryDevice
+from app.db.models import DirectoryState, InventoryDevice
+from app.services.device_names import short_name
 from app.services.fingerprint import fingerprint_ports
 from app.services.http_probe import _NON_HTTP_PORTS
 from app.services.inventory_sync import find_device_for, ip_tokens
@@ -40,9 +43,9 @@ TIMEOUT = 25
 _EPHEMERAL = 32768
 _LOOPBACK = re.compile(r"^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?|0\.0\.0\.0|)$")
 # A scan's word for "something answers here", not the name of anything.
-GENERIC_NAME = re.compile(r"^(https?( alt)?|(tcp|udp)/\d+|unknown.*)$", re.IGNORECASE)
+GENERIC_NAME = re.compile(r"^(https?( alt)?|web service|(tcp|udp)/\d+|unknown.*)$", re.IGNORECASE)
 # Runs the sites rather than being one.
-_PROXIES = {"caddy", "nginx", "apache2", "haproxy", "traefik"}
+PROXIES = {"caddy", "nginx", "apache2", "haproxy", "traefik"}
 
 _lock = asyncio.Lock()
 
@@ -85,7 +88,7 @@ async def ask() -> dict[str, Any]:
 def friendly(raw: str) -> str:
     """`asset-tracker.service` reads as `Asset Tracker`; a name with capitals is left alone."""
     words = re.sub(r"[-_.]+", " ", raw.removesuffix(".service")).strip()
-    return words.title() if words == words.lower() else words
+    return " ".join(word[:1].upper() + word[1:] for word in words.split()) if words == words.lower() else words
 
 
 def _squash(text: str | None) -> str:
@@ -145,8 +148,9 @@ def _entries(report: dict[str, Any], sites: dict[int, str]) -> list[_Entry]:
             url = sites.get(port["port"])
             facts = {**base, "port": port["port"], "protocol": port["protocol"], "local": bool(port.get("local"))}
             # The web address was named by the user, so it beats the service's file name.
-            site_name = [friendly(_host_label(url))] if url and len(ports) == 1 else []
-            extra = index > 0 and program in _PROXIES and not url
+            # Not where it is an abbreviation: `wg.` says less than `wg-dashboard.service`.
+            site_name = [friendly(_host_label(url))] if url and len(ports) == 1 and len(_host_label(url)) > 3 else []
+            extra = index > 0 and program in PROXIES and not url
             out.append(_Entry(facts, [*site_name, *names], item.get("description"), url, key, extra))
         if not ports and unit:
             out.append(_Entry({**base, "protocol": "tcp"}, names, item.get("description"), None, key))
@@ -237,7 +241,7 @@ def fold(services: list[Any], entries: list[_Entry]) -> list[Any]:
         _follow(row, "description", entry.description)
         if entry.facts.get("port"):
             _follow(row, "host", entry.url)
-        if first and entry.facts.get("program") in _PROXIES and "directory" not in row:
+        if first and entry.facts.get("program") in PROXIES and "directory" not in row:
             row["directory"] = False
 
     for row in rows:
@@ -248,12 +252,57 @@ def fold(services: list[Any], entries: list[_Entry]) -> list[Any]:
     return out
 
 
+def _address_rank(url: str) -> tuple[bool, bool]:
+    host = url.split("://", 1)[-1].rsplit(":", 1)[0]
+    return not url.startswith("https"), bool(re.fullmatch(r"[\d.]+", host)) or host.endswith(".local")
+
+
+async def _device_named(db: AsyncSession, host: str) -> InventoryDevice | None:
+    """The device a web server's rule leads to, by address or by the name it answers to."""
+    if re.fullmatch(r"[\d.]+", host):
+        return await find_device_for(db, ip=host, mac=None, ieee=None)
+    wanted = short_name(host).lower()
+    for device in (await db.execute(select(InventoryDevice).where(InventoryDevice.status != "hidden"))).scalars():
+        heard = [entry.get("name") for entry in (device.announced_names or {}).values() if isinstance(entry, dict)]
+        names = [device.hostname, *heard]
+        if wanted in {short_name(str(name)).lower() for name in names if name}:
+            return device
+    try:
+        loop = asyncio.get_running_loop()
+        found = await asyncio.wait_for(loop.getaddrinfo(host, None, family=socket.AF_INET), 3)
+    except (OSError, asyncio.TimeoutError, UnicodeError):
+        return None
+    return await find_device_for(db, ip=str(found[0][4][0]), mac=None, ieee=None) if found else None
+
+
+def _take_site_row(services: list[Any], url: str) -> dict[str, Any] | None:
+    """Remove the row an address had here before it was known to lead to another device."""
+    for index, row in enumerate(services):
+        if not isinstance(row, dict) or row.get("port") or row.get("unit"):
+            continue
+        if url in (row.get("host"), (row.get("found") or {}).get("host")):
+            return dict(services.pop(index))
+    return None
+
+
+def _carry_over(row: dict[str, Any], old: dict[str, Any]) -> None:
+    """Keep what the user set on the row it replaces: names, words, page, and whether it is listed."""
+    found = old.get("found") or {}
+    for name in ("service_name", "description", "host"):
+        if old.get(name) and old[name] != found.get(name):
+            row[name] = old[name]
+    for name in ("directory", "doc_id", "icon", "category"):
+        if old.get(name) is not None and row.get(name) is None:
+            row[name] = old[name]
+
+
 def _split_sites(report: dict[str, Any], own: set[str]) -> tuple[dict[int, str], list[tuple[str, int, str]], list[str]]:
     """Web addresses by where they lead: a port here, another device, or plain files."""
     here: dict[int, str] = {}
     elsewhere: list[tuple[str, int, str]] = []
     files: list[str] = []
-    for site in sorted(report.get("sites") or [], key=lambda s: not str(s.get("url")).startswith("https")):
+    # Where two addresses lead to one place, the better one: secure before plain, a name before a bare number.
+    for site in sorted(report.get("sites") or [], key=lambda s: _address_rank(str(s.get("url")))):
         url, to = str(site.get("url") or ""), site.get("to")
         if not re.match(r"^https?://[^/\s]+$", url):
             continue
@@ -353,7 +402,17 @@ async def apply(db: AsyncSession, report: dict[str, Any]) -> int:
     own |= {str(machine.get("hostname") or "").lower()}
     here, elsewhere, files = _split_sites(report, own)
 
-    services = _fold_file_sites(fold(list(device.services or []), _entries(report, here)), files)
+    targets: list[tuple[InventoryDevice, int, str]] = []
+    for host, port, url in elsewhere:
+        other = await _device_named(db, host)
+        if other is None:
+            files.append(url)  # a site all the same; it moves once its device is found
+        elif other.id != device.id:
+            targets.append((other, port, url))
+
+    services = fold(list(device.services or []), _entries(report, here))
+    moved = {url: _take_site_row(services, url) for _, _, url in targets}
+    services = _fold_file_sites(services, files)
     ip = next(iter(ip_tokens(device.ip)), None)
     await _probe_web(services, ip)
     changed = 0
@@ -361,10 +420,7 @@ async def apply(db: AsyncSession, report: dict[str, Any]) -> int:
         device.services = services
         changed += 1
 
-    for host, port, url in elsewhere:
-        other = await find_device_for(db, ip=host, mac=None, ieee=None)
-        if other is None or other.id == device.id:
-            continue
+    for other, port, url in targets:
         rows = [dict(s) if isinstance(s, dict) else s for s in other.services or []]
         row = next((s for s in rows if isinstance(s, dict) and s.get("port") == port), None)
         if row is None:
@@ -377,9 +433,21 @@ async def apply(db: AsyncSession, report: dict[str, Any]) -> int:
         current = row.get("service_name") or ""
         _follow(row, "service_name", name, replace=bool(GENERIC_NAME.match(current)))
         _follow(row, "host", url)
+        if old := moved[url]:
+            _carry_over(row, old)
         if rows != (other.services or []):
             other.services = rows
             changed += 1
+
+    state = await db.get(DirectoryState, 1)
+    if state is None:
+        state = DirectoryState(id=1)
+        db.add(state)
+    state.facts = {
+        "device_id": device.id,
+        "patterns": report.get("patterns") or [],
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
     return changed
 
 

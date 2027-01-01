@@ -1,127 +1,178 @@
-"""The directory: every site and service by its friendly name, one click away.
+"""Draws the directory: one page for finding and opening everything on the network.
 
-One small page, open to anyone on the network by design. So it shows only what
-someone needs to get to a service: its name, what it is for, where it runs and
-the link. Turn it off with `DIRECTORY_ENABLED=false`.
+Open to anyone on the network by design, in two tabs. The first has names,
+what things are for and how to open them, with no ports or addresses. The
+second is for looking up what runs on this machine, ports included. Neither
+shows notes, folders, documents or anyone's phone. `DIRECTORY_ENABLED=false`
+turns the page off.
 """
 
+import json
 import logging
+import re
 import secrets
 import socket
-from collections.abc import Iterable
+from datetime import datetime, timezone
 from html import escape
+from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
-from app.db.models import InventoryDevice
-from app.services.doc_template import device_name, service_url
-from app.services.host_services import GENERIC_NAME
-from app.services.inventory_sync import ip_tokens
+from app.services.directory_layout import Card, Page
+from app.services.directory_survey import Found
 
 logger = logging.getLogger(__name__)
 
 
-def in_directory(service: dict[str, Any], url: str | None) -> bool:
-    """Whether a service is listed. The user's own choice always decides."""
-    if not url or service.get("state") == "removed":
-        return False
-    if service.get("directory") is not None:
-        return bool(service["directory"])
-    if service.get("host") or service.get("web"):
-        return True
-    if service.get("unit") or service.get("program"):
-        return False  # looked at from the inside, and it is no web page
-    return bool(service.get("category")) and not GENERIC_NAME.match(service.get("service_name") or "")
+_DATA = Path(__file__).parent.parent / "data"
+ICONS: dict[str, dict[str, str]] = json.loads((_DATA / "directory_icons.json").read_text(encoding="utf-8"))
+_STYLE = (_DATA / "directory.css").read_text(encoding="utf-8")
+_SCRIPT = (_DATA / "directory.js").read_text(encoding="utf-8")
+_PICTURE = re.compile(r"/api/v1/media/[0-9a-f]{32}\.(?:png|jpg|webp|svg)")
 
 
-def entries(devices: Iterable[InventoryDevice]) -> list[dict[str, str]]:
-    out: dict[str, dict[str, str]] = {}
-    for device in devices:
-        if device.status == "hidden":
-            continue
-        host = next(iter(ip_tokens(device.ip)), None) or device.hostname
-        for service in device.services or []:
-            if not isinstance(service, dict):
-                continue
-            url = service_url(service, host)
-            if not url or not in_directory(service, url):
-                continue
-            out.setdefault(
-                url,
-                {
-                    "name": str(service.get("service_name") or url),
-                    "description": str(service.get("description") or ""),
-                    "device": device_name(device),
-                    "url": url,
-                },
-            )
-    return sorted(out.values(), key=lambda item: (item["name"].lower(), item["url"]))
-
-
-_STYLE = """
-:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--line:#dde1e7;--text:#1b2028;--dim:#5b6472;--accent:#0077a3}
-@media(prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#e6edf3;--dim:#9aa4b0;--accent:#38c6f0}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:1080px;margin:0 auto;padding:32px 20px 64px}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin-bottom:24px}
-h1{margin:0;font-size:1.5rem;flex:1 1 auto}
-input{flex:0 1 320px;min-width:200px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);
-border-radius:8px;padding:10px 14px}
-ul{list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
-li[hidden]{display:none}
-a{display:flex;flex-direction:column;gap:4px;height:100%;padding:16px;background:var(--card);
-border:1px solid var(--line);border-radius:10px;color:inherit;text-decoration:none}
-a:hover{border-color:var(--accent)}
-a:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-strong{font-size:1.05rem}
-.what{color:var(--dim);font-size:.9rem}
-.where{margin-top:auto;padding-top:6px;color:var(--dim);font-size:.8rem;overflow-wrap:anywhere}
-.where b{color:var(--accent);font-weight:500}
-p{color:var(--dim)}
-"""
-
-_SCRIPT = """
-const box=document.querySelector('input'),items=[...document.querySelectorAll('li')];
-const none=document.getElementById('none');
-box.addEventListener('input',()=>{const words=box.value.toLowerCase().split(/\\s+/).filter(Boolean);let left=0;
-for(const item of items){const text=item.textContent.toLowerCase(),hit=words.every(word=>text.includes(word));
-item.hidden=!hit;if(hit)left++}
-none.hidden=left>0});
-box.addEventListener('keydown',event=>{if(event.key!=='Enter')return;const first=items.find(item=>!item.hidden);
-if(first)location.href=first.querySelector('a').href});
-"""
-
-
-def _card(item: dict[str, str]) -> str:
-    text = {key: escape(value) for key, value in item.items()}
-    shown = escape(item["url"].split("://", 1)[1].rstrip("/"))
-    what = f'<span class="what">{text["description"]}</span>' if item["description"] else ""
+def icon_html(icon: str) -> str:
+    if _PICTURE.fullmatch(icon):
+        return f'<img src="{escape(icon)}" alt="">'
+    drawing = (ICONS.get(icon) or ICONS["app-window"])["svg"]
     return (
-        f'<li><a href="{text["url"]}"><strong>{text["name"]}</strong>{what}'
-        f'<span class="where"><b>{shown}</b> on {text["device"]}</span></a></li>'
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
+        f'stroke-linejoin="round" aria-hidden="true">{drawing}</svg>'
     )
 
 
-def render(items: list[dict[str, str]]) -> tuple[str, str]:
+def _find(*words: str | None) -> str:
+    return escape(" ".join(word for word in words if word).lower())
+
+
+def _card(card: Card) -> str:
+    found = card.found
+    name = escape(found.name)
+    what = f'<span class="what">{escape(found.description)}</span>' if found.description else ""
+    # With a link, the line about using it is only worth showing if someone wrote it, or it adds something.
+    use = f'<span class="use">{escape(card.usage)}</span>' if card.usage else ""
+    link = (
+        f'<span class="go"><a href="{escape(found.url)}" aria-label="Open {name}">Open</a></span>' if found.url else ""
+    )
+    return (
+        f'<li data-find="{_find(found.name, found.description, card.usage, found.device)}">'
+        f'<span class="pic">{icon_html(card.icon)}</span><span class="body"><strong>{name}</strong>'
+        f"{what}{use}{link}</span></li>"
+    )
+
+
+def _groups(page: Page) -> str:
+    shown = [(group, [card for card in group.cards if card.visible]) for group in page.groups if not group.hidden]
+    top = [card for _, cards in shown for card in cards if card.pinned]
+    out = f'<section class="top"><h2>Pinned</h2><ul>{"".join(map(_card, top))}</ul></section>' if top else ""
+    for group, cards in shown:
+        rest = [card for card in cards if not card.pinned]
+        if rest:
+            out += (
+                f'<details{"" if group.collapsed else " open"}><summary><h2>{escape(group.name)}</h2></summary>'
+                f'<ul>{"".join(map(_card, rest))}</ul></details>'
+            )
+    return out
+
+
+def _how(row: dict[str, Any]) -> str:
+    return f'<a href="{escape(row["url"])}">Open</a>' if row["url"] else escape(str(row["usage"]))
+
+
+def _port(port: dict[str, Any]) -> str:
+    kind = "/udp" if port["protocol"] == "udp" else ""
+    return f"{port['port']}{kind}{' (this machine only)' if port['local'] else ''}"
+
+
+def _details(rows: dict[str, list[dict[str, Any]]], checked: str) -> str:
+    services = ""
+    for row in rows["services"]:
+        ports = ", ".join(_port(port) for port in row["ports"])
+        bad = ' class="bad"' if row["state"] in ("Failed", "Stopped") else ""
+        services += (
+            f'<tr data-find="{_find(row["name"], row["what"], row["unit"], row["program"], ports, row["state"])}">'
+            f'<td><strong>{escape(row["name"])}</strong></td><td>{escape(row["what"])}</td>'
+            f'<td data-k="Port">{escape(ports) or "None"}</td>'
+            f'<td data-k="Status"><span{bad}>{escape(row["state"])}</span></td>'
+            f"<td>{_how(row)}</td></tr>"
+        )
+    devices = ""
+    for row in rows["devices"]:
+        other = f'<small>Calls itself {escape(row["device"])}</small>' if row["device"] else ""
+        devices += (
+            f'<tr data-find="{_find(row["name"], row["device"], row["what"])}">'
+            f'<td><strong>{escape(row["name"])}</strong>{other}</td><td>{escape(row["what"])}</td><td>{_how(row)}</td></tr>'
+        )
+    out = ""
+    if services:
+        out += (
+            f'<div class="part"><h2>Running on this server</h2><p class="what">{escape(checked)}</p><table><thead><tr>'
+            "<th>Name</th><th>What it does</th><th>Port</th><th>Status</th><th>How to open it</th></tr></thead>"
+            f"<tbody>{services}</tbody></table></div>"
+        )
+    if devices:
+        out += (
+            '<div class="part"><h2>Other devices</h2><table><thead><tr><th>Name</th><th>What it is</th>'
+            f"<th>How to use it</th></tr></thead><tbody>{devices}</tbody></table></div>"
+        )
+    return out
+
+
+def _ago(at: str | None) -> str:
+    if not at:
+        return ""
+    minutes = int((datetime.now(timezone.utc) - datetime.fromisoformat(at)).total_seconds() // 60)
+    if minutes < 2:
+        return "Checked just now."
+    if minutes < 120:
+        return f"Checked {minutes} minutes ago."
+    return f"Checked {minutes // 60} hours ago." if minutes < 2880 else f"Checked {minutes // 1440} days ago."
+
+
+def edit_url(found: list[Found]) -> str | None:
+    """Homelable's own address, where the page is arranged."""
+    for thing in found:
+        if (
+            thing.kind == "service"
+            and thing.ref.get("unit") == "homelable.service"
+            and thing.url
+            and thing.ref.get("host")
+        ):
+            return f"{thing.url.rstrip('/')}/?view=directory"
+    return None
+
+
+def render(
+    page: Page, rows: dict[str, list[dict[str, Any]]], *, checked_at: str | None = None, edit: str | None = None
+) -> tuple[str, str]:
     """The page, and the Content-Security-Policy that goes with it."""
     nonce = secrets.token_urlsafe(16)
-    cards = "".join(_card(item) for item in items)
-    empty = "Nothing matches that." if items else "No sites yet. They appear here as Homelable finds them."
-    page = (
+    cards = _groups(page)
+    empty = "Nothing matches that." if cards else "Nothing here yet. Things appear as Homelable finds them."
+    title = escape(page.title)
+    welcome = f'<p class="welcome">{escape(page.welcome)}</p>' if page.welcome else ""
+    footer = f'<footer><a href="{escape(edit)}">Edit</a></footer>' if edit else ""
+    html = (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-        f'<title>Directory</title><style nonce="{nonce}">{_STYLE}</style></head><body><main>'
-        '<header><h1>Directory</h1><input type="search" placeholder="Find a site or service" '
-        'aria-label="Find a site or service" autofocus></header>'
-        f'<ul>{cards}</ul><p id="none"{" hidden" if items else ""}>{empty}</p>'
+        '<link rel="icon" href="data:,">'
+        f'<title>{title}</title><style nonce="{nonce}">{_STYLE}</style></head><body><main>'
+        f"<header><h1>{title}</h1>{welcome}</header>"
+        '<div class="bar"><input type="search" placeholder="What are you looking for?" aria-label="Search" '
+        'autocomplete="off"><div class="tabs" role="tablist">'
+        '<button role="tab" id="t1" aria-controls="open" aria-selected="true">Open something<span></span></button>'
+        '<button role="tab" id="t2" aria-controls="details" aria-selected="false">Details<span></span></button>'
+        "</div></div>"
+        f'<div id="open" role="tabpanel" aria-labelledby="t1">{cards}</div>'
+        f'<div id="details" role="tabpanel" aria-labelledby="t2" hidden>{_details(rows, _ago(checked_at))}</div>'
+        f'<p id="none" role="status"{" hidden" if cards else ""}>{empty}</p>{footer}'
         f'</main><script nonce="{nonce}">{_SCRIPT}</script></body></html>'
     )
     policy = (
-        f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
+        f"default-src 'none'; img-src 'self' data:; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
-    return page, policy
+    return html, policy
 
 
 # ── its name on the network ─────────────────────────────────────────────────
@@ -147,7 +198,10 @@ class NamePublisher:
             self._zeroconf = AsyncZeroconf()
             await self._zeroconf.async_register_service(
                 ServiceInfo(
-                    "_http._tcp.local.", "Directory._http._tcp.local.", port=80, server=f"{name}.",
+                    "_http._tcp.local.",
+                    "Directory._http._tcp.local.",
+                    port=80,
+                    server=f"{name}.",
                     addresses=[socket.inet_aton(address)],
                 ),
                 allow_name_change=True,

@@ -39,6 +39,7 @@ from app.core.config import APP_VERSION, settings
 from app.core.scheduler import start_scheduler, stop_scheduler
 from app.core.security import OIDCCSRFMiddleware
 from app.db.database import AsyncSessionLocal, init_db
+from app.services.device_names import recover_typed_names
 from app.services.dhcp_listener import listener
 from app.services.directory import publisher
 from app.services.scanner import reconcile_orphan_runs
@@ -62,6 +63,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # flagged "running" now was orphaned by a previous one that died mid-scan.
     async with AsyncSessionLocal() as db:
         await reconcile_orphan_runs(db)
+        await recover_typed_names(db)
+        await db.commit()
     start_scheduler()
     await listener.start()
     await publisher.start()
