@@ -37,6 +37,15 @@ TREE_KINDS = frozenset({"page", "folder"})
 
 REVISION_LIMIT = 50
 
+# Columns that say what visitors can read. They never leave this machine and nothing from outside sets them.
+LOCAL_KEYS = ("is_guide", "guide_slug", "guide_card", "not_secrets")
+
+
+def keeps_every_version(doc: Any) -> bool:
+    """A project record says how something came to be, so none of its versions are dropped."""
+    front = doc.frontmatter if isinstance(doc.frontmatter, dict) else {}
+    return bool(doc.template_id == "record" or front.get("template") == "record")
+
 
 def slugify(title: str) -> str:
     slug = _SLUG_STRIP.sub("-", (title or "").strip().lower()).strip("-")

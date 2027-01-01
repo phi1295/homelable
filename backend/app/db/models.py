@@ -382,12 +382,21 @@ class Document(Base):
     # NULL = still only the template's output.
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # Open to visitors, without signing in. Only the owner turns it on, in the app (`doc_records` routes).
+    is_guide: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Its public address. Kept through renames and while off, so a printed link stays good.
+    guide_slug: Mapped[str | None] = mapped_column(String, nullable=True)
+    # The directory card it explains, {id, kind, ref}, when that is not the page's own device or service.
+    guide_card: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Digests of text the owner said is not a password, so it is asked about once.
+    not_secrets: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
 
 class DocumentRevision(Base):
-    """A prior body, kept on each changing save; the last `REVISION_LIMIT` per document."""
+    """A prior body, kept on each changing save; the last `REVISION_LIMIT` per document, or all of a record's."""
 
     __tablename__ = "document_revisions"
 
@@ -398,4 +407,42 @@ class DocumentRevision(Base):
     title: Mapped[str] = mapped_column(String, nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False, default="")
     reason: Mapped[str] = mapped_column(String, nullable=False, default="edit")
+    # Why this body was replaced, in the words of whoever replaced it.
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
     saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DocumentProposal(Base):
+    """A change to a page that waits for the owner, such as an AI tool's edit of a public guide."""
+
+    __tablename__ = "document_proposals"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    document_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # The page the change was made to. When the page has moved on, the owner is told.
+    base_body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(String, nullable=False, default="mcp")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TrashedDocument(Base):
+    """A deleted page with its whole history, out of reach of every listing, search, link and backup."""
+
+    __tablename__ = "document_trash"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    document_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    # Pages deleted together come back together; the one that was deleted has id == batch.
+    batch: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String, nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    # "you", "ai" or "restore" (a restore from GitHub).
+    deleted_by: Mapped[str] = mapped_column(String, nullable=False, default="you")
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    document: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    revisions: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # The page with its live facts written in, for when its device is gone too.
+    frozen: Mapped[str | None] = mapped_column(Text, nullable=True)

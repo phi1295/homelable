@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.db.models import DirectoryState, InventoryDevice
+from app.db.models import DirectoryState, Document, InventoryDevice
 from app.services.directory_survey import GROUPS, UNNAMED, Found, same_page, survey
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,8 @@ class Card:
     hidden: bool = False
     note: str | None = None
     saved: dict[str, Any] = field(default_factory=dict)
+    # (address, title) of the guides that explain it.
+    guides: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def visible(self) -> bool:
@@ -67,6 +70,8 @@ class Page:
     # Not on the page, each with the reason or because it was hidden.
     off: list[Card]
     arranged: bool
+    # Guides about nothing that has a card.
+    guides: list[tuple[str, str]] = field(default_factory=list)
 
 
 def _found_id(found: Found) -> str:
@@ -204,7 +209,31 @@ async def load_page(db: AsyncSession, layout: dict[str, Any] | None = None) -> t
     state = await load_state(db)
     devices = (await db.execute(select(InventoryDevice).order_by(InventoryDevice.discovered_at))).scalars().all()
     found = survey(devices, state.facts)
-    return arrange(layout if layout is not None else state.layout, found), found, state
+    page = arrange(layout if layout is not None else state.layout, found)
+    guides = select(Document).where(Document.is_guide.is_(True)).order_by(Document.title)
+    _place_guides(page, (await db.execute(guides)).scalars().all())
+    return page, found, state
+
+
+def _place_guides(page: Page, guides: Sequence[Document]) -> None:
+    """Put each guide on the card it is about, or at the end of the page when visitors see no such card."""
+    shown = [card for group in page.groups if not group.hidden for card in group.cards if card.visible]
+    for doc in guides:
+        link = (doc.guide_slug or "", doc.title)
+        card = next((card for card in shown if _explains(doc, card)), None)
+        if card is None and doc.guide_card and doc.guide_card.get("ref"):
+            # The card was made again, by a scan or a new layout: found by what it is about.
+            thing = _match(doc.guide_card, [c.found for c in shown if c.found.ref], set())
+            card = next((c for c in shown if c.found is thing), None) if thing else None
+        (card.guides if card else page.guides).append(link)
+
+
+def _explains(doc: Document, card: Card) -> bool:
+    if doc.guide_card:
+        return bool(doc.guide_card.get("id") == card.id)
+    if card.found.kind == "service":
+        return bool((card.found.extra.get("service") or {}).get("doc_id") == doc.id)
+    return bool(doc.device_id and card.found.kind == "device" and card.found.ref.get("device_id") == doc.device_id)
 
 
 def version(state: DirectoryState) -> str:

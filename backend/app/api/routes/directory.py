@@ -6,13 +6,16 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import HTMLResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.api.routes.documents import live_blocks_for
 from app.core.config import settings
 from app.db.database import get_db
+from app.db.models import Document
 from app.schemas.directory import DirectoryDraft
-from app.services import directory, directory_layout, host_services
+from app.services import directory, directory_layout, doc_guides, host_services
 from app.services.directory_layout import Card, Page
 
 router = APIRouter()
@@ -22,6 +25,7 @@ _FRESH_SECONDS = 300
 _last_asked = -float(_FRESH_SECONDS)
 
 
+@router.get("/", response_class=HTMLResponse, include_in_schema=False)
 @router.get("", response_class=HTMLResponse)
 async def directory_page(background: BackgroundTasks, db: AsyncSession = Depends(get_db)) -> HTMLResponse:
     """Everything people can open or use. No sign-in."""
@@ -33,8 +37,13 @@ async def directory_page(background: BackgroundTasks, db: AsyncSession = Depends
         # Once per few minutes however many people open it, and nobody waits for the answer.
         _last_asked = time.monotonic()
         background.add_task(host_services.refresh_quietly)
+    return _shown(html, policy)
+
+
+def _shown(html: str, policy: str, status: int = 200) -> HTMLResponse:
     return HTMLResponse(
         html,
+        status_code=status,
         headers={
             "Content-Security-Policy": policy,
             "Cache-Control": "no-store",
@@ -42,6 +51,23 @@ async def directory_page(background: BackgroundTasks, db: AsyncSession = Depends
             "Referrer-Policy": "no-referrer",
         },
     )
+
+
+@router.get("/guide/{slug}", response_class=HTMLResponse)
+async def guide_page(slug: str, db: AsyncSession = Depends(get_db)) -> HTMLResponse:
+    """One guide. No sign-in. Any other page is answered as if it did not exist."""
+    if not settings.directory_enabled:
+        raise HTTPException(404, "The directory is turned off")
+    guides = (await db.execute(select(Document).where(Document.is_guide.is_(True)))).scalars().all()
+    doc = next((guide for guide in guides if guide.guide_slug == slug), None)
+    if doc is None:
+        words = "<p>This guide is not here any more. It may have moved or been taken down.</p>"
+        return _shown(*doc_guides.page_html("Guide not found", words), status=404)
+    addresses = {key: str(guide.guide_slug) for guide in guides for key in (guide.id, guide.title.strip().lower())}
+    blocks = (await live_blocks_for(db, [doc])).get(doc.id, {})
+    content = doc_guides.content_html(doc.title, doc.body or "", blocks, addresses)
+    changed = doc.edited_at or doc.created_at
+    return _shown(*doc_guides.page_html(doc.title, content, updated=f"Last changed {changed:%-d %B %Y}"))
 
 
 async def _draw(db: AsyncSession, layout: dict[str, Any] | None = None) -> tuple[str, str]:
@@ -70,6 +96,7 @@ def _card(card: Card) -> dict[str, Any]:
         "device": found.device,
         "note": card.note,
         "reason": None if card.hidden else found.reason,
+        "guides": [title for _, title in card.guides],
     }
 
 

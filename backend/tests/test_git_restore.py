@@ -681,3 +681,30 @@ class TestLegendBackup:
         await _restore(client, headers, preview["commit"], decisions={"diagrams": "git"})
         nodes = (await client.get(f"/api/v1/canvas?design_id={design}", headers=headers)).json()["nodes"]
         assert _stored_legend(next(n for n in nodes if n["id"] == legend_id)) == LEGEND
+
+
+class TestGuidesAndTrash:
+    """GitHub neither publishes a page nor deletes one for good."""
+
+    async def test_new_text_from_github_closes_a_guide(self, client: AsyncClient, headers, db_session, instance):
+        url = "/api/v1/documents"
+        doc = (await client.post(url, json={"title": "Print", "body": "From GitHub"}, headers=headers)).json()
+        commit = await _sync(client, headers)
+        await client.patch(f"{url}/{doc['id']}", json={"body": "Checked"}, headers=headers)
+        await client.put(f"{url}/{doc['id']}/guide", json={"on": True}, headers=headers)
+        result = await _restore(client, headers, commit, decisions=ALL_GIT, prune_local_only=True)
+        db_session.expire_all()
+        back = (await client.get(f"{url}/{doc['id']}", headers=headers)).json()
+        assert back["body"] == "From GitHub" and back["is_guide"] is False and back["guide_slug"] == "print"
+        assert "no longer open to visitors" in json.dumps(result, ensure_ascii=False)
+
+    async def test_a_page_a_restore_removes_is_in_the_trash(self, client: AsyncClient, headers, db_session, instance):
+        url = "/api/v1/documents"
+        await client.post(url, json={"title": "Kept", "body": "x"}, headers=headers)
+        commit = await _sync(client, headers)
+        extra = (await client.post(url, json={"title": "Extra", "body": "x"}, headers=headers)).json()
+        await _restore(client, headers, commit, decisions=ALL_GIT, prune_local_only=True)
+        db_session.expire_all()
+        assert (await client.get(f"{url}/{extra['id']}", headers=headers)).status_code == 404
+        entries = (await client.get(f"{url}/trash", headers=headers)).json()
+        assert [(e["title"], e["deleted_by"]) for e in entries] == [("Extra", "restore")]

@@ -13,6 +13,7 @@ from app.api.routes import (
     canvas,
     designs,
     directory,
+    doc_records,
     docsview,
     documents,
     edges,
@@ -123,6 +124,7 @@ app.include_router(snmp.router, prefix="/api/v1/snmp", tags=["snmp"])
 app.include_router(opnsense.router, prefix="/api/v1/opnsense", tags=["opnsense"])
 app.include_router(stats.router, prefix="/api/v1/stats", tags=["stats"])
 app.include_router(media.router, prefix="/api/v1/media", tags=["media"])
+app.include_router(doc_records.router, prefix="/api/v1/documents", tags=["documents"])
 app.include_router(documents.router, prefix="/api/v1/documents", tags=["documents"])
 app.include_router(docsview.router, prefix="/api/v1/docsview", tags=["docsview"])
 app.include_router(git_sync.router, prefix="/api/v1/git-sync", tags=["git-sync"])

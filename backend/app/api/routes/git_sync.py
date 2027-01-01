@@ -46,6 +46,7 @@ from app.db.models import (
 )
 from app.services.doc_export import ExportDoc
 from app.services.doc_live import expand
+from app.services.doc_tree import LOCAL_KEYS
 from app.services.git_restore import (
     CATEGORIES,
     MEDIA,
@@ -175,7 +176,8 @@ def _read_media(names: set[str]) -> dict[str, bytes]:
 
 # Document columns the export already carries elsewhere: the body is the `.md`
 # file, the id is the key. Every other column is pushed.
-_DOC_BODY_KEYS = frozenset({"id", "body"})
+# What visitors can read is decided in the app alone, so it is neither sent nor taken back.
+_DOC_BODY_KEYS = frozenset({"id", "body", *LOCAL_KEYS})
 # Design columns already in `design.json`, plus the one that moves on every touch.
 _DESIGN_JSON_KEYS = frozenset({"name", "design_type", "icon", "updated_at"})
 

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import AuthContext, get_auth_context, get_current_user
 from app.db.database import get_db
 from app.db.models import Design, Document, DocumentRevision, Edge, InventoryDevice, Node, Rack, RackDevice
 from app.schemas.documents import (
@@ -33,12 +33,13 @@ from app.schemas.documents import (
     ScaffoldResponse,
     SearchHit,
     SearchResponse,
+    SecretsRequest,
     ServicePageRequest,
     UpdateApplyRequest,
     UpdatePreviewRequest,
     UpdatePreviewResponse,
 )
-from app.services import doc_backlinks, doc_search
+from app.services import doc_backlinks, doc_proposals, doc_search, doc_trash
 from app.services.design_order import LIST_ORDER
 from app.services.doc_export import ExportDoc, build_zip
 from app.services.doc_live import (
@@ -60,7 +61,9 @@ from app.services.doc_reconcile import (
 from app.services.doc_template import (
     BLOCKS,
     TEMPLATE_DEVICE,
+    TEMPLATE_GUIDE,
     TEMPLATE_HOMEPAGE,
+    TEMPLATE_RECORD,
     device_name,
     facts_snapshot,
     render_block,
@@ -72,8 +75,8 @@ from app.services.doc_tree import (
     REVISION_LIMIT,
     TREE_KINDS,
     is_ancestor,
+    keeps_every_version,
     parse_frontmatter,
-    subtree_ids,
     tags_from,
     unique_slug,
 )
@@ -117,6 +120,8 @@ def _apply_body(doc: Document, body: str) -> None:
     frontmatter = parse_frontmatter(body)
     doc.frontmatter = frontmatter
     doc.tags = tags_from(frontmatter)
+    if frontmatter.get("template") == TEMPLATE_RECORD and not doc.device_id:
+        doc.template_id = TEMPLATE_RECORD  # from here on, every version is kept
 
 
 async def _adopt_frontmatter_title(db: AsyncSession, doc: Document) -> None:
@@ -131,10 +136,13 @@ async def _adopt_frontmatter_title(db: AsyncSession, doc: Document) -> None:
     doc.slug = await unique_slug(db, doc.title, parent_id=doc.parent_id, exclude_id=doc.id)
 
 
-async def _record_revision(db: AsyncSession, doc: Document, reason: str) -> None:
+async def _record_revision(db: AsyncSession, doc: Document, reason: str, note: str | None = None) -> None:
     """Snapshot the current body, then prune the document's oldest history."""
-    db.add(DocumentRevision(document_id=doc.id, title=doc.title, body=doc.body or "", reason=reason))
+    note = (note or "").strip() or None
+    db.add(DocumentRevision(document_id=doc.id, title=doc.title, body=doc.body or "", reason=reason, note=note))
     await db.flush()
+    if keeps_every_version(doc):
+        return
     stale = (
         await db.execute(
             select(DocumentRevision)
@@ -309,6 +317,29 @@ async def _devices_for(db: AsyncSession, docs: list[Document]) -> dict[str, Inve
     return {device.id: device for device in rows}
 
 
+_FILED_UNDER = {TEMPLATE_RECORD: "Project records", TEMPLATE_GUIDE: "Guides", TEMPLATE_SERVICE: SERVICES_FOLDER}
+
+
+async def folder_named(db: AsyncSession, title: str) -> Document:
+    """The top folder of that name, made when there is none."""
+    query = select(Document).where(
+        Document.kind == "folder", Document.title == title, Document.parent_id.is_(None)
+    )
+    folder = (await db.execute(query)).scalars().first()
+    if folder is None:
+        folder = Document(kind="folder", title=title, slug=await unique_slug(db, title, parent_id=None))
+        db.add(folder)
+        await db.flush()
+    return folder
+
+
+async def _home_for(db: AsyncSession, body: DocumentCreate) -> str | None:
+    """Where a new page goes: where it was asked for, or with its own kind."""
+    if body.parent_id or body.kind != "page" or body.template_id not in (TEMPLATE_RECORD, TEMPLATE_GUIDE):
+        return body.parent_id
+    return (await folder_named(db, _FILED_UNDER[body.template_id])).id
+
+
 def _summary(doc: Document, drifted: bool) -> DocumentSummary:
     payload = DocumentSummary.model_validate(doc)
     payload.drifted = drifted
@@ -322,6 +353,7 @@ async def _response(db: AsyncSession, doc: Document) -> DocumentResponse:
     device = await db.get(InventoryDevice, doc.device_id) if doc.device_id else None
     payload.drifted = doc.id in await _drifted_ids(db, [(doc, device)])
     payload.live = is_live(doc.body)
+    payload.proposed = doc.id in await doc_proposals.waiting(db)
     payload.live_blocks = (await live_blocks_for(db, [doc])).get(doc.id, {})
     if is_service_page(doc.body):
         found = (await _services_of_pages(db, [doc])).get(doc.id)
@@ -454,7 +486,8 @@ async def list_documents(
         docs = [d for d in docs if any(str(t).lower() == wanted for t in (d.tags or []))]
     devices = await _devices_for(db, list(docs))
     drifted = await _drifted_ids(db, [(d, devices.get(d.device_id or "")) for d in docs])
-    return [_summary(d, d.id in drifted) for d in docs]
+    waiting = await doc_proposals.waiting(db)
+    return [_summary(d, d.id in drifted).model_copy(update={"proposed": d.id in waiting}) for d in docs]
 
 
 @router.get("/coverage", response_model=CoverageResponse)
@@ -611,12 +644,18 @@ async def export_documents(
 async def get_document(
     document_id: str,
     db: AsyncSession = Depends(get_db),
-    _: str = Depends(get_current_user),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> DocumentResponse:
     doc = await db.get(Document, document_id)
     if not doc:
         raise HTTPException(404, "Document not found")
-    return await _response(db, doc)
+    payload = await _response(db, doc)
+    if auth.auth_method == "mcp":
+        # It goes on from its own last change, so a second edit does not drop the first.
+        mine = await doc_proposals.current(db, doc)
+        if mine is not None:
+            payload.title, payload.body = mine.title, mine.body
+    return payload
 
 
 @router.get("/{document_id}/revisions", response_model=list[RevisionSummary])
@@ -641,6 +680,7 @@ async def list_revisions(
             document_id=r.document_id,
             title=r.title,
             reason=r.reason,
+            note=r.note,
             saved_at=r.saved_at,
             size=len(r.body or ""),
         )
@@ -701,6 +741,7 @@ async def get_revision(
         document_id=revision.document_id,
         title=revision.title,
         reason=revision.reason,
+        note=revision.note,
         saved_at=revision.saved_at,
         size=len(revision.body or ""),
         body=revision.body or "",
@@ -713,7 +754,7 @@ async def get_revision(
 async def create_document(
     body: DocumentCreate,
     db: AsyncSession = Depends(get_db),
-    _: str = Depends(get_current_user),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> DocumentResponse:
     links = [body.device_id, body.node_id, body.design_id]
     if sum(1 for link in links if link) > 1:
@@ -743,19 +784,21 @@ async def create_document(
         if value and (await db.execute(select(Document).where(column == value))).scalars().first():
             raise HTTPException(409, "That already has a document")
 
+    parent_id = await _home_for(db, body)
     doc = Document(
         kind=body.kind,
         title=body.title,
-        slug=await unique_slug(db, body.title, parent_id=body.parent_id),
+        slug=await unique_slug(db, body.title, parent_id=parent_id),
         icon=body.icon,
-        parent_id=body.parent_id,
+        parent_id=parent_id,
         device_id=body.device_id,
         node_id=body.node_id,
         design_id=body.design_id,
     )
     if body.body is not None:
-        _apply_body(doc, body.body)
+        doc_proposals.ask_about_secrets(doc, body.body, answer=body.secrets, by=auth.auth_method)
         doc.template_id = body.template_id
+        _apply_body(doc, body.body)
     else:
         await _scaffold_body(db, doc, body.template_id)
 
@@ -786,18 +829,7 @@ async def open_service_page(
     if existing is not None:
         return await _response(db, existing)
 
-    folder = (
-        await db.execute(
-            select(Document).where(
-                Document.kind == "folder", Document.parent_id.is_(None), Document.title == SERVICES_FOLDER
-            )
-        )
-    ).scalars().first()
-    if folder is None:
-        slug = await unique_slug(db, SERVICES_FOLDER, parent_id=None)
-        folder = Document(kind="folder", title=SERVICES_FOLDER, slug=slug)
-        db.add(folder)
-        await db.flush()
+    folder = await folder_named(db, SERVICES_FOLDER)
     title = service.get("service_name") or "Service"
     doc = Document(
         kind="page",
@@ -823,12 +855,20 @@ async def update_document(
     document_id: str,
     body: DocumentUpdate,
     db: AsyncSession = Depends(get_db),
-    _: str = Depends(get_current_user),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> DocumentResponse:
     doc = await db.get(Document, document_id)
     if not doc:
         raise HTTPException(404, "Document not found")
     sent = body.model_dump(exclude_unset=True)
+    if auth.auth_method == "mcp" and doc.is_guide and (sent.get("body") is not None or sent.get("title")):
+        # Visitors read this page, so an AI tool's words wait for the owner.
+        text = sent["body"] if sent.get("body") is not None else doc.body or ""
+        doc_proposals.ask_about_secrets(doc, text, answer=None, by="mcp")
+        await doc_proposals.propose(db, doc, title=sent.get("title"), body=text, note=sent.get("revision_note"))
+        await db.commit()
+        await db.refresh(doc)
+        return await _response(db, doc)
 
     if "parent_id" in sent:
         parent_id = sent["parent_id"]
@@ -846,7 +886,8 @@ async def update_document(
         doc.slug = await unique_slug(db, doc.title, parent_id=parent_id, exclude_id=doc.id)
 
     if "body" in sent and sent["body"] is not None and sent["body"] != doc.body:
-        await _record_revision(db, doc, sent.get("revision_reason") or "edit")
+        doc_proposals.ask_about_secrets(doc, sent["body"], answer=sent.get("secrets"), by=auth.auth_method)
+        await _record_revision(db, doc, sent.get("revision_reason") or "edit", sent.get("revision_note"))
         _apply_body(doc, sent["body"])
         doc.edited_at = _now()
         # An explicit title in the same request still wins: it is applied below.
@@ -933,11 +974,12 @@ async def make_all_live(
 async def make_document_live(
     document_id: str,
     db: AsyncSession = Depends(get_db),
-    _: str = Depends(get_current_user),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> DocumentResponse:
     doc = await db.get(Document, document_id)
     if not doc:
         raise HTTPException(404, "Document not found")
+    doc_proposals.owner_only_if_public(doc, auth.auth_method)
     device = await db.get(InventoryDevice, doc.device_id) if doc.device_id else None
     if device is None:
         raise HTTPException(400, "This document has no device to read facts from")
@@ -952,8 +994,9 @@ async def make_document_live(
 async def restore_revision(
     document_id: str,
     revision_id: str,
+    body: SecretsRequest | None = None,
     db: AsyncSession = Depends(get_db),
-    _: str = Depends(get_current_user),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> DocumentResponse:
     doc = await db.get(Document, document_id)
     if not doc:
@@ -961,6 +1004,16 @@ async def restore_revision(
     revision = await db.get(DocumentRevision, revision_id)
     if not revision or revision.document_id != document_id:
         raise HTTPException(404, "Revision not found")
+    if doc.is_guide:
+        # An old version was private when it was written; now it would be read by visitors.
+        text = collapse(revision.body or "")
+        answer = body.secrets if body else None
+        doc_proposals.ask_about_secrets(doc, text, answer=answer, by=auth.auth_method)
+        if auth.auth_method == "mcp":
+            await doc_proposals.propose(db, doc, title=None, body=text, note="Goes back to an earlier version")
+            await db.commit()
+            await db.refresh(doc)
+            return await _response(db, doc)
     # The body being replaced becomes history too, so a restore is undoable.
     await _record_revision(db, doc, "restore")
     _apply_body(doc, revision.body or "")
@@ -977,12 +1030,13 @@ async def restore_revision(
 async def regenerate_document(
     document_id: str,
     db: AsyncSession = Depends(get_db),
-    _: str = Depends(get_current_user),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> DocumentResponse:
     """Re-scaffold the body from the database; the old body goes to history first."""
     doc = await db.get(Document, document_id)
     if not doc:
         raise HTTPException(404, "Document not found")
+    doc_proposals.owner_only_if_public(doc, auth.auth_method)
     if doc.kind == "folder":
         raise HTTPException(400, "A folder has no body to regenerate")
     if doc.device_id and not await db.get(InventoryDevice, doc.device_id):
@@ -1028,7 +1082,7 @@ async def apply_device_update(
     document_id: str,
     body: UpdateApplyRequest,
     db: AsyncSession = Depends(get_db),
-    _: str = Depends(get_current_user),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> DocumentResponse:
     """Apply a reviewed preview, recomputed with the given resolutions.
 
@@ -1039,6 +1093,7 @@ async def apply_device_update(
     doc = await db.get(Document, document_id)
     if not doc:
         raise HTTPException(404, "Document not found")
+    doc_proposals.owner_only_if_public(doc, auth.auth_method)
     if doc.kind == "folder":
         raise HTTPException(400, "A folder has no body to update from a device")
     device = await db.get(InventoryDevice, doc.device_id) if doc.device_id else None
@@ -1147,20 +1202,11 @@ async def scaffold_documents(
 async def delete_document(
     document_id: str,
     db: AsyncSession = Depends(get_db),
-    _: str = Depends(get_current_user),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> None:
+    """Move a page, and what is filed under it, to the Trash."""
     doc = await db.get(Document, document_id)
     if not doc:
         raise HTTPException(404, "Document not found")
-    # Foreign keys are off: delete the subtree by hand.
-    for doc_id in reversed(await subtree_ids(db, document_id)):
-        target = await db.get(Document, doc_id)
-        if target is None:
-            continue
-        for revision in (
-            await db.execute(select(DocumentRevision).where(DocumentRevision.document_id == doc_id))
-        ).scalars().all():
-            await db.delete(revision)
-        await doc_search.unindex_document(db, doc_id)
-        await db.delete(target)
+    await doc_trash.discard(db, doc, by="ai" if auth.auth_method == "mcp" else "you")
     await db.commit()

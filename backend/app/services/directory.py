@@ -51,11 +51,15 @@ def _card(card: Card) -> str:
     what = f'<span class="what">{escape(found.description)}</span>' if found.description else ""
     # With a link, the line about using it is only worth showing if someone wrote it, or it adds something.
     use = f'<span class="use">{escape(card.usage)}</span>' if card.usage else ""
-    link = (
-        f'<span class="go"><a href="{escape(found.url)}" aria-label="Open {name}">Open</a></span>' if found.url else ""
-    )
+    buttons = f'<a href="{escape(found.url)}" aria-label="Open {name}">Open</a>' if found.url else ""
+    for slug, title in card.guides:
+        words = "How to use" if len(card.guides) == 1 else escape(title)
+        said = f"{words}: {escape(title)}" if words == "How to use" else words
+        buttons += f'<a class="more" href="guide/{escape(slug)}" aria-label="{said}">{words}</a>'
+    link = f'<span class="go">{buttons}</span>' if buttons else ""
+    titles = " ".join(title for _, title in card.guides)
     return (
-        f'<li data-find="{_find(found.name, found.description, card.usage, found.device)}">'
+        f'<li data-find="{_find(found.name, found.description, card.usage, found.device, titles)}">'
         f'<span class="pic">{icon_html(card.icon)}</span><span class="body"><strong>{name}</strong>'
         f"{what}{use}{link}</span></li>"
     )
@@ -72,7 +76,18 @@ def _groups(page: Page) -> str:
                 f'<details{"" if group.collapsed else " open"}><summary><h2>{escape(group.name)}</h2></summary>'
                 f'<ul>{"".join(map(_card, rest))}</ul></details>'
             )
+    if page.guides:
+        out += f'<details open><summary><h2>Guides</h2></summary><ul>{"".join(map(_guide, page.guides))}</ul></details>'
     return out
+
+
+def _guide(link: tuple[str, str]) -> str:
+    slug, title = link
+    return (
+        f'<li data-find="{_find(title)}"><span class="pic">{icon_html("book-open")}</span><span class="body">'
+        f'<strong>{escape(title)}</strong><span class="go"><a href="guide/{escape(slug)}" '
+        f'aria-label="Read {escape(title)}">Read</a></span></span></li>'
+    )
 
 
 def _how(row: dict[str, Any]) -> str:

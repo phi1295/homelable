@@ -62,5 +62,12 @@ def get_auth_context(
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
 
 
+def require_owner(context: AuthContext = Depends(get_auth_context)) -> str:
+    """The person signed in to the app, never an AI tool holding the service key."""
+    if context.auth_method == "mcp":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can do this, in Homelable")
+    return context.subject
+
+
 def get_current_user(context: AuthContext = Depends(get_auth_context)) -> str:
     return context.subject

@@ -36,6 +36,30 @@ TEMPLATE_PROCEDURE = "procedure"
 TEMPLATE_DECISION = "decision"
 TEMPLATE_ZONE = "zone"
 TEMPLATE_HOMEPAGE = "homepage"
+TEMPLATE_GUIDE = "guide"
+TEMPLATE_RECORD = "record"
+
+RECORD_HEADINGS = [
+    "What it is",
+    "How to reach it",
+    "How it was built",
+    "Decisions",
+    "Data and backup",
+    "Known problems",
+    "Change log",
+]
+# What goes under a heading, for the two templates whose headings need saying. Plain, so what is typed over it is too.
+HEADING_HELP = {
+    "What you want to do": "One sentence: what this page helps someone do.",
+    "Steps": "1. The first thing to do, in plain words.\n2. The next thing.",
+    "Not working?": "What usually goes wrong, and what to try. Who to ask after that.",
+    "How to reach it": "Its web address or how to open it, and where its password is kept. Never the password.",
+    "How it was built": "Every step in order, with versions. Whole config files and scripts, or a link to them.",
+    "Decisions": "What was chosen, what was not, and why.",
+    "Data and backup": "Where its data is, what backs it up, and how to restore it.",
+    "Known problems": "What goes wrong, and the way around it.",
+    "Change log": "Date: what changed and why. Newest first.",
+}
 
 # Frontmatter carries a version from the first release: documents round-trip to
 # disk through export/import, so the on-disk shape is a compatibility surface.
@@ -567,6 +591,8 @@ _LIBRARY_TEMPLATES: dict[str, tuple[str, list[str]]] = {
     TEMPLATE_PROCEDURE: ("procedure", ["Goal", "Prerequisites", "Steps", "Verification"]),
     TEMPLATE_DECISION: ("decision", ["Status", "Context", "Decision", "Consequences"]),
     TEMPLATE_ZONE: ("zone", ["Purpose", "Members", "Addressing", "Access", "Notes"]),
+    TEMPLATE_GUIDE: ("guide", ["What you want to do", "Steps", "Not working?"]),
+    TEMPLATE_RECORD: ("record", RECORD_HEADINGS),
 }
 
 TEMPLATE_IDS = frozenset({TEMPLATE_DEVICE, TEMPLATE_HOMEPAGE, *_LIBRARY_TEMPLATES})
@@ -586,8 +612,9 @@ def render_library_document(template_id: str, title: str, *, today: date | None 
         }
     )
     parts = [front, "", f"# {title}", ""]
+    helped = HEADING_HELP if template_id in (TEMPLATE_GUIDE, TEMPLATE_RECORD) else {}
     for heading in headings:
-        parts += [f"## {heading}", "", _PROMPT, ""]
+        parts += [f"## {heading}", "", helped.get(heading, _PROMPT), ""]
     return "\n".join(parts)
 
 

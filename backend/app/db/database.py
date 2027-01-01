@@ -70,6 +70,16 @@ DOCUMENT_DDL: tuple[tuple[str, str], ...] = (
     ("documents.edited_at", "ALTER TABLE documents ADD COLUMN edited_at DATETIME"),
     ("documents.is_homepage", "ALTER TABLE documents ADD COLUMN is_homepage BOOLEAN DEFAULT 0"),
     ("document_revisions.reason", "ALTER TABLE document_revisions ADD COLUMN reason TEXT"),
+    ("document_revisions.note", "ALTER TABLE document_revisions ADD COLUMN note TEXT"),
+    ("documents.is_guide", "ALTER TABLE documents ADD COLUMN is_guide BOOLEAN DEFAULT 0"),
+    ("documents.guide_slug", "ALTER TABLE documents ADD COLUMN guide_slug TEXT"),
+    ("documents.guide_card", "ALTER TABLE documents ADD COLUMN guide_card JSON"),
+    ("documents.not_secrets", "ALTER TABLE documents ADD COLUMN not_secrets JSON"),
+    (
+        "documents.guide_slug.unique",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_documents_guide_slug "
+        "ON documents(guide_slug) WHERE guide_slug IS NOT NULL",
+    ),
     (
         "documents_fts.table",
         "CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5("

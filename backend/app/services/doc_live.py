@@ -243,6 +243,11 @@ def freeze(body: str, blocks: dict[str, str]) -> str:
     return re.sub(rf"^<!-- /?live:(?:{names}) -->\n\n?|\n\n?<!-- /live:(?:{names}) -->$", "", text, flags=re.MULTILINE)
 
 
+def without_markers(body: str) -> str:
+    """The body with its markers gone and any facts between them kept as plain text."""
+    return "\n".join(line for line, opened, closed in _scan(body) if not opened and not closed)
+
+
 def render_live_blocks(body: str, device: Any, context: dict[str, Any]) -> dict[str, str]:
     return {name: LIVE_BLOCKS[name](device, **context) for name in live_names(body)}
 

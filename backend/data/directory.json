@@ -1,0 +1,13 @@
+{
+ "format": 1,
+ "services": [],
+ "devices": [
+  {
+   "name": "Office printer",
+   "device": "",
+   "what": "Printer",
+   "url": null,
+   "usage": "Choose it when you print."
+  }
+ ]
+}

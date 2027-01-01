@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.services.doc_template import TEMPLATE_IDS
 from app.services.doc_tree import DOCUMENT_KINDS
@@ -19,6 +19,10 @@ DOC_KINDS = set(DOCUMENT_KINDS)
 CLIENT_REVISION_REASONS = frozenset({"edit", "mcp", "import"})
 
 
+# The owner's answer when a page seems to hold a password: "not" one, or "keep" it on the page anyway.
+SecretsAnswer = Literal["not", "keep"]
+
+
 class DocumentCreate(BaseModel):
     kind: str = "page"
     title: str
@@ -31,6 +35,7 @@ class DocumentCreate(BaseModel):
     # device document and is the only template that reads the live facts.
     template_id: str | None = None
     body: str | None = None
+    secrets: SecretsAnswer | None = None
 
     @field_validator("kind")
     @classmethod
@@ -78,6 +83,9 @@ class DocumentUpdate(BaseModel):
     # actually changes — a starred flag or a rename snapshots nothing, so there
     # is no revision to attribute. Defaults to "edit", the human in the editor.
     revision_reason: str | None = None
+    # Why, in the writer's own words. Kept in the history beside the version it replaced.
+    revision_note: str | None = Field(default=None, max_length=1000)
+    secrets: SecretsAnswer | None = None
 
     @field_validator("revision_reason")
     @classmethod
@@ -115,6 +123,11 @@ class DocumentSummary(BaseModel):
     drifted: bool = False
     # The page shows the device's facts live instead of holding a copy.
     live: bool = False
+    # Open to visitors, and the address it has (or had) there.
+    is_guide: bool = False
+    guide_slug: str | None = None
+    # A change by an AI tool waits for the owner to look at it.
+    proposed: bool = False
     reviewed_at: datetime | None = None
     edited_at: datetime | None = None
     facts_synced_at: datetime | None = None
@@ -131,6 +144,72 @@ class DocumentResponse(DocumentSummary):
     facts_snapshot: dict[str, Any] | None = None
     # The device whose form holds the live facts, on a page about one of its services.
     facts_device_id: str | None = None
+    # The directory card this guide explains: {id, kind, ref}.
+    guide_card: dict[str, Any] | None = None
+
+
+class GuideRequest(BaseModel):
+    """Open a page to visitors or close it again. ``card`` is the directory card it explains."""
+
+    on: bool
+    card: str | None = None
+    secrets: Literal["not"] | None = None
+
+
+class SecretsRequest(BaseModel):
+    secrets: SecretsAnswer | None = None
+
+
+class ProposalResponse(BaseModel):
+    """A change waiting for the owner."""
+
+    id: str
+    document_id: str
+    title: str
+    body: str
+    note: str | None = None
+    source: str
+    created_at: datetime
+    # The page was changed after this was written, so taking it would undo that.
+    outdated: bool = False
+
+    model_config = {"from_attributes": True}
+
+
+class TrashEntry(BaseModel):
+    id: str
+    title: str
+    kind: str
+    deleted_by: str
+    deleted_at: datetime
+    # Titles of the pages that were filed under it.
+    inside: list[str] = []
+
+
+class ImportItem(BaseModel):
+    name: str = ""
+    text: str
+    # Put it into this page, keeping the old version, instead of making a new one.
+    into: str | None = None
+    secrets: SecretsAnswer | None = None
+
+
+class ImportRequest(BaseModel):
+    items: list[ImportItem]
+    # Only say what would happen.
+    check: bool = False
+
+
+class ImportResult(BaseModel):
+    name: str
+    title: str = ""
+    record: bool = False
+    error: str | None = None
+    # What looks like a password, to ask about.
+    secrets: list[dict[str, Any]] = []
+    # A page with the same name, which this may belong to.
+    same_as: dict[str, str] | None = None
+    document_id: str | None = None
 
 
 class RevisionSummary(BaseModel):
@@ -138,6 +217,7 @@ class RevisionSummary(BaseModel):
     document_id: str
     title: str
     reason: str
+    note: str | None = None
     saved_at: datetime
     # Character count, so the history list can show how much changed without
     # shipping every body.

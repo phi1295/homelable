@@ -42,8 +42,15 @@ from app.schemas.canvas import EdgeSave, NodeSave
 from app.schemas.racks import RackSaveRequest
 from app.services.doc_links import unlink_documents
 from app.services.doc_live import collapse
-from app.services.doc_search import index_document, unindex_document
-from app.services.doc_tree import REVISION_LIMIT, parse_frontmatter, tags_from
+from app.services.doc_search import index_document
+from app.services.doc_trash import discard
+from app.services.doc_tree import (
+    LOCAL_KEYS,
+    REVISION_LIMIT,
+    keeps_every_version,
+    parse_frontmatter,
+    tags_from,
+)
 from app.services.git_restore import (
     DIAGRAMS,
     DOCUMENTS,
@@ -464,7 +471,9 @@ class _Writer:
         body = collapse(doc.body)
         values: dict[str, Any] = {"id": doc.id, "kind": doc.kind, "body": body, **doc.links}
         if doc.meta is not None:
-            values.update(_columns(Document, {k: v for k, v in doc.meta.items() if k not in ("id", "body")}))
+            values.update(
+                _columns(Document, {k: v for k, v in doc.meta.items() if k not in ("id", "body", *LOCAL_KEYS)})
+            )
         else:
             # A backup from before the metadata: the cache is rebuilt from the body.
             frontmatter = parse_frontmatter(doc.body)
@@ -472,6 +481,13 @@ class _Writer:
             if existing is None:
                 values.update(title=doc.title, slug=derived_slug(doc.path))
         if existing is not None and existing.body != body:
+            if existing.is_guide:
+                # Text from outside is not published without its owner reading it first.
+                values["is_guide"] = False
+                self.result.skipped.append(
+                    f"“{existing.title}” is no longer open to visitors, because its text changed. "
+                    "Read it, then turn Guide back on."
+                )
             # What the restore replaces stays one click away in the history.
             self.db.add(
                 DocumentRevision(document_id=doc.id, title=existing.title, body=existing.body, reason="restore")
@@ -482,11 +498,12 @@ class _Writer:
         await self._trim_history(doc.id)
 
     async def delete_document(self, doc_id: str) -> None:
-        await self.db.execute(delete(DocumentRevision).where(DocumentRevision.document_id == doc_id))
+        doc = await self.db.get(Document, doc_id)
+        if doc is None:
+            return
         # Children that survive move to the top level rather than vanish with it.
         await self.db.execute(update(Document).where(Document.parent_id == doc_id).values(parent_id=None))
-        await unindex_document(self.db, doc_id)
-        await self.db.execute(delete(Document).where(Document.id == doc_id))
+        await discard(self.db, doc, by="restore", with_children=False)
 
     async def history(self, actions: Mapping[str, Action]) -> None:
         for doc_id, action in actions.items():
@@ -514,6 +531,9 @@ class _Writer:
             self.result.count(self.result.applied, HISTORY)
 
     async def _trim_history(self, doc_id: str) -> None:
+        doc = await self.db.get(Document, doc_id)
+        if doc is not None and keeps_every_version(doc):
+            return
         stale = (
             await self.db.execute(
                 select(DocumentRevision.id)
