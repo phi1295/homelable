@@ -20,7 +20,7 @@ from typing import Any
 
 from app.core.config import settings
 from app.db.database import AsyncSessionLocal
-from app.services.device_names import Heard, apply_heard, clean_name, remember
+from app.services.device_names import Heard, apply_heard, clean_name, mark_seen, remember
 from app.services.mac_utils import normalize_mac
 
 logger = logging.getLogger(__name__)
@@ -150,6 +150,7 @@ class DhcpListener(asyncio.DatagramProtocol):
                     await remember(db, found.mac, found.name, found.ip)
                     # By MAC alone: the address asked for may be another device's by now.
                     changed = await apply_heard(db, [Heard("dhcp", found.name, mac=found.mac)])
+                    await mark_seen(db, found.mac)
                     await db.commit()
                 logger.info("Heard %s announce itself as %r (%d device(s) renamed)", found.mac, found.name, changed)
             except Exception as exc:  # one bad write must not stop the listening

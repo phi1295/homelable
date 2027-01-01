@@ -90,9 +90,38 @@ def announce(device: InventoryDevice, source: str, raw: Any) -> bool:
     shown = short_name(_best(names, SOURCES) or name)
     # An importer (Proxmox, Zigbee…) names its devices on purpose: only fill those.
     if shown != device.label and not (device.ieee_address and device.label):
+        if _typed(device, device.label):
+            # The device's own name is the truth; the user's stays beside it, for reference.
+            device.friendly_name = device.label
         device.label = shown
         changed = True
     return changed
+
+
+def _typed(device: InventoryDevice, name: str | None) -> bool:
+    """Whether someone chose this name, as opposed to a device, a DNS server or Homelable itself."""
+    if not clean_name(name) or name == "device":
+        return False
+    heard = [entry.get("name") for entry in (device.announced_names or {}).values() if isinstance(entry, dict)]
+    heard += [entry.get("new") for entry in device.name_history or [] if entry.get("source") in SOURCES]
+    heard.append(device.hostname)
+    return short_name(str(name)).lower() not in {short_name(h).lower() for h in heard if h}
+
+
+async def recover_typed_names(db: AsyncSession) -> int:
+    """Put back names that were typed before they were kept beside the announced one. Does not commit."""
+    found = 0
+    for device in (await db.execute(select(InventoryDevice))).scalars():
+        if device.friendly_name or device.ieee_address:
+            continue
+        for entry in device.name_history or []:
+            old = entry.get("old")
+            # A dot means a DNS name, which nobody types as what they call a thing.
+            if entry.get("source") in SOURCES and old and "." not in old and _typed(device, old):
+                device.friendly_name = old
+                found += 1
+                break
+    return found
 
 
 def fill(device: InventoryDevice, raw: Any) -> bool:
@@ -136,6 +165,12 @@ async def apply_heard(db: AsyncSession, heard: Iterable[Heard]) -> int:
             if announce(device, item.source, item.name):
                 changed.add(device.id)
     return len(changed)
+
+
+async def mark_seen(db: AsyncSession, mac: str) -> None:
+    """A device that just joined the network is not missing, whether or not anything checks on it."""
+    for device in _match(await _devices(db), None, mac):
+        device.last_seen = datetime.now(timezone.utc)
 
 
 async def apply_remembered(db: AsyncSession) -> int:

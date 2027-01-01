@@ -62,6 +62,12 @@ def device_name(device: Any) -> str:
     return "device"
 
 
+def reference_name(device: Any) -> str | None:
+    """What the user calls it, where that is not already the name shown."""
+    own = getattr(device, "friendly_name", None)
+    return str(own) if own and own != device_name(device) else None
+
+
 def device_type(device: Any) -> str | None:
     return getattr(device, "type", None) or getattr(device, "suggested_type", None)
 
@@ -157,6 +163,7 @@ def block_device_info(device: Any, **_: Any) -> str:
     rows = [
         ("Type", device_type(device)),
         ("Vendor / Model", vendor_model),
+        *([("Your name for it", own)] if (own := reference_name(device)) else []),
         ("Hostname", getattr(device, "hostname", None)),
         *([("DNS names", ", ".join(dns))] if (dns := getattr(device, "dns_names", None)) else []),
         ("IP", getattr(device, "ip", None)),

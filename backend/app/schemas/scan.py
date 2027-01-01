@@ -68,6 +68,8 @@ class InventoryDeviceResponse(BaseModel):
     node_last_scan: datetime | None = None
     node_last_modified: datetime | None = None
     node_last_seen: datetime | None = None
+    # Unseen for two weeks of scanning. Never a reason to delete it.
+    missing: bool = False
     # Rack modelisation: the front panel this device wears in every rack it is
     # mounted in. The row owns it — see `RackDevice` and `/api/v1/racks`. All
     # None/empty for a device that has never been racked or modelled.
