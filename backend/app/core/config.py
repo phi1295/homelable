@@ -188,6 +188,9 @@ class Settings(BaseSettings):
     # Listen for the names devices announce when they join the network. Env-only.
     dhcp_listener_enabled: bool = False
 
+    # When to scan the network by itself every day, as HH:MM on this machine's clock. Empty: never. Env-only.
+    nightly_scan: str = "02:00"
+
     # The page of links to every site, open without signing in. Env-only.
     directory_enabled: bool = True
     # A .local name this machine answers to for it, e.g. "directory.local". Empty announces nothing.

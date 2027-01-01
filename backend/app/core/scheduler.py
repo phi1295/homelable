@@ -2,6 +2,7 @@
 import asyncio
 import importlib
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
@@ -243,6 +244,20 @@ def _add_sync_job(kind: str) -> None:
     )
 
 
+def _clock(text: str) -> tuple[int, int] | None:
+    match = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", text.strip())
+    if text.strip() and not match:
+        logger.warning("NIGHTLY_SCAN should look like 02:00, not %r. No nightly scan.", text)
+    return (int(match[1]), int(match[2])) if match else None
+
+
+async def _nightly_scan() -> None:
+    """The same scan the button starts, with the saved ranges and options."""
+    from app.api.routes.scan import start_saved_scan  # imports this module in turn
+
+    await start_saved_scan()
+
+
 def start_scheduler() -> None:
     global scheduler
     if scheduler.running:
@@ -272,6 +287,12 @@ def start_scheduler() -> None:
             next_run_time=datetime.now(timezone.utc) + timedelta(seconds=20),
             max_instances=1,
             coalesce=True,
+        )
+    if at := _clock(settings.nightly_scan):
+        scheduler.add_job(
+            _nightly_scan, "cron", hour=at[0], minute=at[1], id="nightly_scan", max_instances=1, coalesce=True,
+            # A machine busy or asleep at that minute still scans when it can.
+            misfire_grace_time=3600,
         )
     for kind in SYNC_IMPORTERS:
         if getattr(settings, f"{kind}_sync_enabled"):

@@ -174,6 +174,23 @@ def _resolve_deep_scan(payload: TriggerScanRequest | None) -> DeepScanOptions:
     )
 
 
+async def start_saved_scan() -> str | None:
+    """Scan now with the saved ranges and options. None when there is nothing to scan, or a scan is running."""
+    if not settings.scanner_ranges:
+        return None
+    async with AsyncSessionLocal() as db:
+        busy = select(ScanRun.id).where(ScanRun.status == "running", ScanRun.kind == "ip").limit(1)
+        if (await db.execute(busy)).first():
+            logger.info("Nightly scan skipped: a scan is already running")
+            return None
+        run = ScanRun(status="running", ranges=settings.scanner_ranges)
+        db.add(run)
+        await db.commit()
+        run_id = run.id
+    await _background_scan(run_id, settings.scanner_ranges, _resolve_deep_scan(None))
+    return run_id
+
+
 @router.post("/trigger", response_model=ScanRunResponse)
 async def trigger_scan(
     background_tasks: BackgroundTasks,

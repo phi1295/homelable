@@ -127,6 +127,7 @@ def no_syncs():
     from app.core.scheduler import SYNC_IMPORTERS
 
     def apply(mock_settings) -> None:
+        mock_settings.nightly_scan = ""
         for kind in SYNC_IMPORTERS:
             setattr(mock_settings, f"{kind}_sync_enabled", False)
 

@@ -19,6 +19,7 @@ def _configure(mock_settings, *, checker: bool, services: bool = False) -> None:
     mock_settings.status_checker_interval = 60
     mock_settings.service_check_enabled = services
     mock_settings.service_check_interval = 300
+    mock_settings.nightly_scan = ""
     for kind in SYNC_IMPORTERS:
         setattr(mock_settings, f"{kind}_sync_enabled", False)
 
