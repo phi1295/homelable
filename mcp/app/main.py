@@ -7,10 +7,11 @@ from starlette.routing import Mount
 from .auth import ApiKeyMiddleware
 from .backend_client import backend
 from .resources import register_resources
+from .documents import RECORDING_RULES
 from .tools import register_tools
 
 
-mcp_server = Server("homelable")
+mcp_server = Server("homelable", instructions=RECORDING_RULES)
 register_resources(mcp_server)
 register_tools(mcp_server)
 

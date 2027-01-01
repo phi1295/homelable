@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 READ_ONLY = frozenset({
     "get_scan_config", "list_proxmox_children",
-    "search_documentation", "list_documentation", "read_document",
+    "get_recording_instructions", "search_documentation", "list_documentation", "read_document",
     "list_document_revisions", "read_document_revision", "document_backlinks",
     "list_edges", "get_canvas", "list_nodes", "list_node_summaries", "get_node",
     "list_pending_devices", "list_inventory", "list_hidden_devices",

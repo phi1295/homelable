@@ -40,7 +40,24 @@ DOC_TEMPLATES = [
     "decision",
     "zone",
     "homepage",
+    "guide",
+    "record",
 ]
+
+# The rules in backend/app/data/AI-INSTRUCTIONS.md, in short; get_recording_instructions serves the whole.
+RECORDING_RULES = (
+    "Before writing to the documentation, call get_recording_instructions once and follow it. "
+    "Never write a password, key or token, only where it is kept. Write 'unknown' rather than guess. "
+    "Search first, and update an existing record instead of making a second one. "
+    "Give a reason for every change. A page visitors can read (is_guide) is not changed directly: "
+    "your edit waits for the owner, and the answer says so with proposed: true."
+)
+
+_REASON = {
+    "type": "string",
+    "minLength": 3,
+    "description": "Why you are making this change, in one plain sentence. The owner reads it in the page's history.",
+}
 
 # What the history records for anything written through this server. Not a tool
 # argument: an AI client cannot sign its edits as a human's.
@@ -48,7 +65,7 @@ _MCP_REASON = "mcp"
 
 # What a write answers with unless the caller sends return_body: enough to name
 # and link the document, never the body the caller already holds.
-_ACK_FIELDS = ("id", "slug", "title", "kind", "edited_at", "drifted")
+_ACK_FIELDS = ("id", "slug", "title", "kind", "edited_at", "drifted", "proposed")
 
 # Derived from the body's `---` block; read_document drops them unless asked.
 _DERIVED_META = ("frontmatter", "tags")
@@ -58,6 +75,17 @@ _RETURN_BODY = {
     "default": False,
     "description": "Answer with the whole document, body included, instead of the short acknowledgement.",
 }
+
+
+# The password answers are the owner's to give, in the app.
+_NOT_FIELDS = ("id", "revision_reason", "revision_note", "reason", "return_body", "secrets")
+
+
+def _reason(args: dict) -> str:
+    reason = str(args.get("reason") or "").strip()
+    if len(reason) < 3:
+        raise ValueError("Give a reason for this change, in one plain sentence. Nothing was saved.")
+    return reason
 
 
 def _ack(doc: dict, return_body: Any) -> dict:
@@ -100,6 +128,7 @@ def _apply_edits(body: str, edits: Any) -> str:
     return body
 
 DOC_TOOLS = [
+    Tool(name="get_recording_instructions", description="How to write a project record here: what to record, the headings, the format and the rules. Read it once before creating or changing a document.", inputSchema={"type": "object", "properties": {}}),
     Tool(name="search_documentation", description="Full-text search across every document, returning a snippet per hit. The first thing to call when the question is 'what do we know about X' — cheaper than listing and reading documents. `engine` is 'fts5', or 'like' on a SQLite build without FTS5, where snippets are unhighlighted.", inputSchema={
         "type": "object",
         "required": ["q"],
@@ -159,9 +188,10 @@ DOC_TOOLS = [
     }),
     Tool(name="edit_document", description="Change part of a document's body with exact find/replace edits, without sending the whole body. Each `old` must occur exactly once in the body as the edits before it left it; if any edit fails, none is applied. The previous body is snapshotted into the history as an AI edit, as with update_document. Prefer this to update_document for any change smaller than a rewrite.", inputSchema={
         "type": "object",
-        "required": ["id", "edits"],
+        "required": ["id", "edits", "reason"],
         "properties": {
             "id": {"type": "string"},
+            "reason": _REASON,
             "edits": {
                 "type": "array",
                 "minItems": 1,
@@ -178,7 +208,7 @@ DOC_TOOLS = [
             "return_body": _RETURN_BODY,
         },
     }),
-    Tool(name="update_document", description="Edit a document's fields, or replace its whole body. Only the fields sent are applied. For a change to part of the body, use edit_document instead. Changing the body snapshots the previous one into the history first, tagged as an AI edit, so nothing written here is lost and a human can restore what was there before.", inputSchema={
+    Tool(name="update_document", description="Edit a document's fields, or replace its whole body. Only the fields sent are applied. For a change to part of the body, use edit_document instead. Changing the body needs a reason, and snapshots the previous one into the history first, tagged as an AI edit, so nothing written here is lost and a human can restore what was there before.", inputSchema={
         "type": "object",
         "required": ["id"],
         "properties": {
@@ -191,6 +221,7 @@ DOC_TOOLS = [
             "starred": {"type": "boolean"},
             "reviewed": {"type": "boolean", "description": "Records 'I have re-read this and it is still true' at the server's clock."},
             "resync_facts": {"type": "boolean", "description": "Accept the device's current facts as documented, clearing the drift banner without touching the body."},
+            "reason": {**_REASON, "description": _REASON["description"] + " Required when sending a body."},
             "return_body": _RETURN_BODY,
         },
     }),
@@ -202,7 +233,7 @@ DOC_TOOLS = [
             "revision_id": {"type": "string", "description": "From list_document_revisions."},
         },
     }),
-    Tool(name="delete_document", description="Delete a document for good. Its whole revision history goes with it, so this cannot be undone — not by restore_document_revision, not from the UI. A document with Library children is refused unless recursive is true, and then every descendant is deleted too. Read it first, and prefer update_document when the text is only out of date.", inputSchema={
+    Tool(name="delete_document", description="Move a document to the Trash with its whole history. It disappears everywhere, and only the owner can restore it or empty the Trash, in the app; you cannot undo this. A document with Library children is refused unless recursive is true, and then every descendant is deleted too. Read it first, and prefer update_document when the text is only out of date.", inputSchema={
         "type": "object",
         "required": ["id"],
         "properties": {
@@ -216,6 +247,9 @@ DOC_TOOL_NAMES = {tool.name for tool in DOC_TOOLS}
 
 
 async def dispatch_document(name: str, args: dict) -> Any:
+    if name == "get_recording_instructions":
+        return await backend.get("/api/v1/documents/ai-instructions")
+
     if name == "search_documentation":
         query: dict[str, Any] = {"q": args["q"]}
         if args.get("limit"):
@@ -249,22 +283,26 @@ async def dispatch_document(name: str, args: dict) -> Any:
         return await backend.get(f"/api/v1/documents/{safe_id(args['document_id'], field='document id')}/backlinks")
 
     if name == "create_document":
-        payload = {k: v for k, v in args.items() if k != "return_body"}
+        payload = {k: v for k, v in args.items() if k not in ("return_body", "secrets")}
         return _ack(await backend.post("/api/v1/documents", payload), args.get("return_body"))
 
     if name == "edit_document":
         doc_id = safe_id(args["id"], field="document id")
+        reason = _reason(args)
         current = await backend.get(f"/api/v1/documents/{doc_id}")
         edited = _apply_edits(current.get("body") or "", args.get("edits"))
         result = await backend.patch(
-            f"/api/v1/documents/{doc_id}", {"body": edited, "revision_reason": _MCP_REASON}
+            f"/api/v1/documents/{doc_id}",
+            {"body": edited, "revision_reason": _MCP_REASON, "revision_note": reason},
         )
         ack = _ack(result, args.get("return_body"))
         ack["edits_applied"] = len(args["edits"])
         return ack
 
     if name == "update_document":
-        body = {k: v for k, v in args.items() if k not in ("id", "revision_reason", "return_body")}
+        body = {k: v for k, v in args.items() if k not in _NOT_FIELDS}
+        if body.get("body") is not None:
+            body["revision_note"] = _reason(args)
         # Every body this server writes is attributed to it, whatever the
         # client asked for. The backend ignores the reason when the body is
         # unchanged, so a starred flag still snapshots nothing.
@@ -291,6 +329,6 @@ async def dispatch_document(name: str, args: dict) -> Any:
                     "Move or delete them first, or pass recursive: true to delete the whole subtree."
                 )
         await backend.delete(f"/api/v1/documents/{doc_id}")
-        return {"deleted": doc_id, "recursive": recursive, "revisions_deleted": True}
+        return {"moved_to_trash": doc_id, "recursive": recursive}
 
     raise ValueError(f"Unknown documentation tool: {name}")

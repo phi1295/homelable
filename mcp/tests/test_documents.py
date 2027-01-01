@@ -128,7 +128,7 @@ async def test_create_document_forwards_the_arguments(mock_backend):
 
 @pytest.mark.anyio
 async def test_update_document_sends_everything_but_the_id(mock_backend):
-    await dispatch_document("update_document", {"id": "doc-1", "body": "new", "starred": True})
+    await dispatch_document("update_document", {"id": "doc-1", "reason": "Because", "body": "new", "starred": True})
     path, body = mock_backend.patch.call_args[0]
     assert path == "/api/v1/documents/doc-1"
     assert body["body"] == "new"
@@ -138,7 +138,7 @@ async def test_update_document_sends_everything_but_the_id(mock_backend):
 
 @pytest.mark.anyio
 async def test_an_edit_is_recorded_as_an_ai_edit(mock_backend):
-    await dispatch_document("update_document", {"id": "doc-1", "body": "new"})
+    await dispatch_document("update_document", {"id": "doc-1", "reason": "Because", "body": "new"})
     _, body = mock_backend.patch.call_args[0]
     assert body["revision_reason"] == "mcp"
 
@@ -147,7 +147,7 @@ async def test_an_edit_is_recorded_as_an_ai_edit(mock_backend):
 async def test_a_client_cannot_sign_its_edit_as_a_human(mock_backend):
     """The history has to be able to say an AI wrote this, whatever was asked."""
     await dispatch_document(
-        "update_document", {"id": "doc-1", "body": "new", "revision_reason": "edit"}
+        "update_document", {"id": "doc-1", "reason": "Because", "body": "new", "revision_reason": "edit"}
     )
     _, body = mock_backend.patch.call_args[0]
     assert body["revision_reason"] == "mcp"
@@ -182,7 +182,7 @@ _FULL_DOC = {
 @pytest.mark.anyio
 async def test_update_document_answers_with_a_short_ack(mock_backend):
     mock_backend.patch.return_value = dict(_FULL_DOC)
-    result = await dispatch_document("update_document", {"id": "doc-1", "body": "new"})
+    result = await dispatch_document("update_document", {"id": "doc-1", "reason": "Because", "body": "new"})
     assert result == {
         "id": "doc-1", "slug": "nas", "title": "NAS", "kind": "device",
         "edited_at": "2026-12-03T12:00:00Z", "drifted": False,
@@ -193,7 +193,7 @@ async def test_update_document_answers_with_a_short_ack(mock_backend):
 async def test_update_document_return_body_gives_the_whole_document(mock_backend):
     mock_backend.patch.return_value = dict(_FULL_DOC)
     result = await dispatch_document(
-        "update_document", {"id": "doc-1", "body": "new", "return_body": True}
+        "update_document", {"id": "doc-1", "reason": "Because", "body": "new", "return_body": True}
     )
     assert result == _FULL_DOC
     _, body = mock_backend.patch.call_args[0]
@@ -238,7 +238,7 @@ def _doc(body: str = _BODY) -> dict:
 async def test_edit_document_applies_edits_and_patches_the_body(mock_backend):
     mock_backend.get.return_value = _doc()
     mock_backend.patch.return_value = dict(_FULL_DOC)
-    result = await dispatch_document("edit_document", {
+    result = await dispatch_document("edit_document", {"reason": "Because", 
         "id": "doc-1",
         "edits": [
             {"old": "Disks: 4", "new": "Disks: 6"},
@@ -249,6 +249,7 @@ async def test_edit_document_applies_edits_and_patches_the_body(mock_backend):
     path, body = mock_backend.patch.call_args[0]
     assert path == "/api/v1/documents/doc-1"
     assert body == {
+        "revision_note": "Because",
         "body": "# NAS\n\nDisks: 6\n\n| date | change |\n|---|---|\n"
                 "| 2026-11-30 | swap |\n| 2026-12-03 | add 2 |\n",
         "revision_reason": "mcp",
@@ -263,7 +264,7 @@ async def test_edit_document_applies_edits_and_patches_the_body(mock_backend):
 async def test_edit_document_applies_edits_in_order(mock_backend):
     """A later edit sees what an earlier one wrote."""
     mock_backend.get.return_value = _doc("a")
-    await dispatch_document("edit_document", {
+    await dispatch_document("edit_document", {"reason": "Because", 
         "id": "doc-1", "edits": [{"old": "a", "new": "b"}, {"old": "b", "new": "c"}],
     })
     _, body = mock_backend.patch.call_args[0]
@@ -273,7 +274,7 @@ async def test_edit_document_applies_edits_in_order(mock_backend):
 @pytest.mark.anyio
 async def test_edit_document_empty_new_deletes(mock_backend):
     mock_backend.get.return_value = _doc()
-    await dispatch_document("edit_document", {
+    await dispatch_document("edit_document", {"reason": "Because", 
         "id": "doc-1", "edits": [{"old": "Disks: 4\n\n", "new": ""}],
     })
     _, body = mock_backend.patch.call_args[0]
@@ -284,7 +285,7 @@ async def test_edit_document_empty_new_deletes(mock_backend):
 async def test_edit_document_refuses_a_missing_anchor_and_applies_nothing(mock_backend):
     mock_backend.get.return_value = _doc()
     with pytest.raises(ValueError, match=r"edits\[1\]\.old not found") as err:
-        await dispatch_document("edit_document", {
+        await dispatch_document("edit_document", {"reason": "Because", 
             "id": "doc-1",
             "edits": [{"old": "Disks: 4", "new": "Disks: 6"}, {"old": "Fans: 2", "new": "Fans: 3"}],
         })
@@ -296,7 +297,7 @@ async def test_edit_document_refuses_a_missing_anchor_and_applies_nothing(mock_b
 async def test_edit_document_refuses_an_ambiguous_anchor(mock_backend):
     mock_backend.get.return_value = _doc()
     with pytest.raises(ValueError, match=r"edits\[0\]\.old found 2 times"):
-        await dispatch_document("edit_document", {
+        await dispatch_document("edit_document", {"reason": "Because", 
             "id": "doc-1", "edits": [{"old": "|---", "new": "|==="}],
         })
     mock_backend.patch.assert_not_called()
@@ -307,7 +308,7 @@ async def test_edit_document_counts_against_the_body_as_edited_so_far(mock_backe
     """An earlier edit can make a later anchor ambiguous; that is refused too."""
     mock_backend.get.return_value = _doc("one two")
     with pytest.raises(ValueError, match=r"edits\[1\]\.old found 2 times"):
-        await dispatch_document("edit_document", {
+        await dispatch_document("edit_document", {"reason": "Because", 
             "id": "doc-1",
             "edits": [{"old": "one", "new": "two"}, {"old": "two", "new": "three"}],
         })
@@ -318,7 +319,7 @@ async def test_edit_document_counts_against_the_body_as_edited_so_far(mock_backe
 async def test_edit_document_truncates_a_long_anchor_in_the_error(mock_backend):
     mock_backend.get.return_value = _doc()
     with pytest.raises(ValueError) as err:
-        await dispatch_document("edit_document", {
+        await dispatch_document("edit_document", {"reason": "Because", 
             "id": "doc-1", "edits": [{"old": "z" * 500, "new": "y"}],
         })
     assert "z" * 61 not in str(err.value)
@@ -338,7 +339,7 @@ async def test_edit_document_truncates_a_long_anchor_in_the_error(mock_backend):
 async def test_edit_document_refuses_malformed_edits(mock_backend, edits, message):
     mock_backend.get.return_value = _doc()
     with pytest.raises(ValueError, match=message):
-        await dispatch_document("edit_document", {"id": "doc-1", "edits": edits})
+        await dispatch_document("edit_document", {"reason": "Because", "id": "doc-1", "edits": edits})
     mock_backend.patch.assert_not_called()
 
 
@@ -346,7 +347,7 @@ async def test_edit_document_refuses_malformed_edits(mock_backend, edits, messag
 async def test_edit_document_return_body_gives_the_whole_document(mock_backend):
     mock_backend.get.return_value = _doc()
     mock_backend.patch.return_value = dict(_FULL_DOC)
-    result = await dispatch_document("edit_document", {
+    result = await dispatch_document("edit_document", {"reason": "Because", 
         "id": "doc-1", "edits": [{"old": "Disks: 4", "new": "Disks: 6"}], "return_body": True,
     })
     assert result["body"] == _FULL_DOC["body"]
@@ -356,7 +357,7 @@ async def test_edit_document_return_body_gives_the_whole_document(mock_backend):
 @pytest.mark.anyio
 async def test_edit_document_rejects_an_unsafe_id(mock_backend):
     with pytest.raises(ValueError):
-        await dispatch_document("edit_document", {
+        await dispatch_document("edit_document", {"reason": "Because", 
             "id": "../settings", "edits": [{"old": "a", "new": "b"}],
         })
     mock_backend.get.assert_not_called()
@@ -383,9 +384,42 @@ def test_delete_document_is_the_only_delete_tool_and_is_destructive():
     assert hints.readOnlyHint is False
 
 
-def test_delete_document_says_it_cannot_be_undone():
+def test_delete_document_says_it_goes_to_the_trash():
     tool = next(t for t in DOC_TOOLS if t.name == "delete_document")
-    assert "cannot be undone" in tool.description
+    assert "Trash" in tool.description
+    assert "only the owner can restore it" in tool.description
+
+
+# ── the recording rules ─────────────────────────────────────────────────────
+
+
+@pytest.mark.anyio
+async def test_the_instructions_come_from_the_backend(mock_backend):
+    await dispatch_document("get_recording_instructions", {})
+    assert _path(mock_backend) == "/api/v1/documents/ai-instructions"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("edit_document", {"id": "doc-1", "edits": [{"old": "a", "new": "b"}]}),
+        ("update_document", {"id": "doc-1", "body": "New"}),
+        ("update_document", {"id": "doc-1", "body": "New", "reason": "  "}),
+    ],
+)
+async def test_a_change_without_a_reason_is_refused(mock_backend, tool, args):
+    with pytest.raises(ValueError, match="reason"):
+        await dispatch_document(tool, args)
+    mock_backend.patch.assert_not_called()
+
+
+@pytest.mark.anyio
+async def test_an_ai_tool_cannot_answer_for_a_password(mock_backend):
+    await dispatch_document("update_document", {"id": "doc-1", "body": "x", "reason": "Because", "secrets": "not"})
+    assert "secrets" not in mock_backend.patch.call_args[0][1]
+    await dispatch_document("create_document", {"title": "x", "body": "x", "secrets": "not"})
+    assert "secrets" not in mock_backend.post.call_args[0][1]
 
 
 @pytest.mark.anyio
@@ -394,7 +428,7 @@ async def test_delete_a_leaf_document(mock_backend):
     result = await dispatch_document("delete_document", {"id": "doc-1"})
     assert _path(mock_backend) == "/api/v1/documents?parent_id=doc-1"
     mock_backend.delete.assert_called_once_with("/api/v1/documents/doc-1")
-    assert result == {"deleted": "doc-1", "recursive": False, "revisions_deleted": True}
+    assert result == {"moved_to_trash": "doc-1", "recursive": False}
 
 
 @pytest.mark.anyio
