@@ -13,6 +13,8 @@ describe('showing a page as words', () => {
     ['![rack](/api/v1/media/a.png)', '[Picture: rack]'],
     ['<!-- live:services -->', '[Services: current facts]'],
     ['5 \\* 3 and snake_case_name', '5 * 3 and snake_case_name'],
+    ['Done[^1].', 'Done (1).'],
+    ['[^1]: Or nearly.', 'Footnote 1: Or nearly.'],
     ['one<br>two', 'one two'],
   ])('%s', (line, words) => expect(plainLine(line)).toBe(words))
 

@@ -21,6 +21,8 @@ export function plainLine(line: string): string {
     .replace(/^\s*#{1,6}\s+/, '')
     .replace(/^(\s*)[-*+]\s+\[( |x)\]\s+/i, (_all, pad: string, mark: string) => `${pad}${mark === ' ' ? '☐' : '☑'} `)
     .replace(/^(\s*)[-*+]\s+/, '$1• ')
+    .replace(/^\[\^([^\]]+)\]:\s*/, 'Footnote $1: ')
+    .replace(/\[\^([^\]\s]+)\]/g, ' ($1)')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_all, alt: string) => `[Picture${alt ? `: ${alt}` : ''}]`)
     .replace(/\[\[(?:[^\]|]*\|)?([^\]|]*)\]\]/g, (_all, label: string) => label.replace(/^(?:doc|device):/, ''))
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
