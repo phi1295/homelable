@@ -289,13 +289,27 @@ if [[ "${SKIP_HOST_SERVICES:-0}" == "1" ]]; then
     rm -f "/etc/systemd/system/$HELPER_SOCKET" /etc/systemd/system/homelable-host-services@.service \
       /usr/local/lib/homelable/host-services.py
   fi
+  if grep -qs "homelable-host-services" /usr/local/bin/directory; then rm -f /usr/local/bin/directory; fi
 else
   log "Installing the host services helper"
   install -d -o root -g root -m 755 /usr/local/lib/homelable
   install -o root -g root -m 755 "$HELPER_SRC/host-services.py" /usr/local/lib/homelable/host-services.py
   install -o root -g root -m 644 "$HELPER_SRC/homelable-host-services@.service" /etc/systemd/system/
   sed "s/^SocketUser=.*/SocketUser=$SERVICE_USER/" "$HELPER_SRC/$HELPER_SOCKET" >"/etc/systemd/system/$HELPER_SOCKET"
+  # Whoever installs this may ask the same read-only question, for the `directory` command.
+  if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != "root" ]]; then
+    sed -i "s/^SocketMode=.*/SocketGroup=$(id -gn "$SUDO_USER")\nSocketMode=0660/" "/etc/systemd/system/$HELPER_SOCKET"
+  fi
   chmod 644 "/etc/systemd/system/$HELPER_SOCKET"
+
+  existing="$(PATH=/usr/local/sbin:/usr/sbin:/sbin:/usr/local/bin:/usr/bin:/bin command -v directory || true)"
+  if [[ -z "$existing" ]] || grep -qs "homelable-host-services" "$existing"; then
+    log "Installing the directory command"
+    sed "s|@DATA_DIR@|$DATA_DIR|" "$HELPER_SRC/directory" >/usr/local/bin/directory
+    chmod 755 /usr/local/bin/directory
+  else
+    warn "There is already a command called directory ($existing), so Homelable's was not installed"
+  fi
 fi
 
 systemctl daemon-reload

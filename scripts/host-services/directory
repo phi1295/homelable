@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""directory: what runs on this machine, for when the directory page is down.
+
+    directory            everything
+    directory backrest   only what matches
+
+Reads only. The helper says what runs right now, and the names and descriptions
+are the last ones Homelable saved. Each works without the other.
+"""
+
+import json
+import os
+import shutil
+import signal
+import socket
+import sys
+import textwrap
+
+SOCKET = "/run/homelable-host-services.sock"
+SAVED = "@DATA_DIR@/directory.json"
+STATES = {"running": "Running", "stopped": "STOPPED", "failed": "FAILED", "scheduled": "Waiting", "removed": "Removed"}
+
+
+def running_now():
+    """The helper's list, or None when it cannot be reached."""
+    try:
+        with socket.socket(socket.AF_UNIX) as link:
+            link.settimeout(20)
+            link.connect(os.environ.get("DIRECTORY_SOCKET", SOCKET))
+            data = b""
+            while chunk := link.recv(65536):
+                data += chunk
+        report = json.loads(data)
+        return report if isinstance(report.get("services"), list) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def saved():
+    try:
+        with open(os.environ.get("DIRECTORY_SAVED", SAVED), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def rows(report, known):
+    """One row per service: what runs now, under the names Homelable knows it by."""
+    named = {row["unit"]: row for row in known.get("services") or [] if row.get("unit")}
+    if report is None:
+        return [{**row, "state": "Not known"} for row in known.get("services") or []]
+    out = []
+    for service in report["services"]:
+        unit = service.get("unit") or service.get("program") or "?"
+        row = named.get(unit) or {}
+        out.append(
+            {
+                "name": row.get("name") or unit.removesuffix(".service"),
+                "what": row.get("what") or service.get("description") or "",
+                "url": row.get("url"), "usage": row.get("usage") or "", "unit": unit,
+                "ports": service.get("ports") or [], "state": STATES.get(service.get("state"), "Not known"),
+            }
+        )
+    return sorted(out, key=lambda row: row["name"].lower())
+
+
+def ports(row):
+    return ", ".join(
+        f"{p['port']}{'/udp' if p.get('protocol') == 'udp' else ''}{' (this machine only)' if p.get('local') else ''}"
+        for p in row["ports"]
+    )
+
+
+def clean(text):
+    """Without control characters: a name from the network must not drive the terminal."""
+    return "".join(c if c.isprintable() else " " for c in str(text or ""))
+
+
+def main(words):
+    if words and words[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    report, known = running_now(), saved()
+    found = [
+        row for row in rows(report, known)
+        if all(w.lower() in " ".join([row["name"], row["what"], row["unit"] or "", ports(row), row["state"]]).lower() for w in words)
+    ]
+    devices = [
+        row for row in known.get("devices") or []
+        if words and all(w.lower() in f"{row['name']} {row['device']} {row['what']}".lower() for w in words)
+    ]
+    if report is None:
+        print("Could not check what is running now. This is the last saved list.\n")
+    if not known:
+        print("Homelable has not saved its names here yet, so these are the system's own.\n")
+    width = min(shutil.get_terminal_size((90, 24)).columns, 110)
+    for row in found:
+        print(clean(f"{row['name']}  [{row['state']}]"))
+        if row["what"]:
+            print(textwrap.indent(textwrap.fill(clean(row["what"]), width - 4), "    "))
+        where = row["url"] or row["usage"]
+        if where:
+            print("    Open:   ", clean(where)) if row["url"] else print("    Use:    ", clean(where))
+        if row["ports"]:
+            print("    Port:   ", ports(row))
+        if row["unit"]:
+            print("    Service:", clean(row["unit"]))
+        print()
+    for row in devices:
+        print(clean(f"{row['name']}  [device]"))
+        print("   ", clean(row["url"] or row["usage"] or row["what"]), "\n")
+    if not found and not devices:
+        print("Nothing matches that." if words else "Nothing found.")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # `directory | head` is fine
+    sys.exit(main(sys.argv[1:]))

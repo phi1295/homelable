@@ -194,15 +194,20 @@ def ports_by_owner():
 # ── Caddy ───────────────────────────────────────────────────────────────────
 
 
-def caddy_sites(servers=None):
+LABEL = re.compile(r"\{http\.request\.host\.labels\.(\d+)\}")
+
+
+def caddy_servers():
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(CADDY, timeout=4) as reply:
+            return json.load(reply) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def caddy_sites(servers):
     """[{url, to}] — a web address and the host:port behind it, or None for plain files."""
-    if servers is None:
-        try:
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            with opener.open(CADDY, timeout=4) as reply:
-                servers = json.load(reply)
-        except (OSError, ValueError):
-            return []
     sites = []
     for server in (servers or {}).values():
         listen = [str(item).rsplit(":", 1)[-1] for item in server.get("listen") or []]
@@ -238,8 +243,56 @@ def walk(route, hosts, partial, found):
                 backends = found.setdefault(host, [])
                 if kind == "reverse_proxy":
                     dial = next((up.get("dial") for up in handler.get("upstreams") or [] if up.get("dial")), None)
+                    looked_up = handler.get("dynamic_upstreams") or {}
+                    if not dial and looked_up.get("name") and "{" not in looked_up["name"] + str(looked_up.get("port")):
+                        dial = f"{looked_up['name']}:{looked_up.get('port') or 80}"
                     if dial and not dial.startswith("unix/"):
                         backends.append((dial, partial))
+
+
+def caddy_patterns(servers):
+    """Rules that turn any device's own name into a web address, such as <name>.home.example."""
+    patterns = []
+    for server in servers.values():
+        routes, maps, named = [], [], set()
+        gather(server.get("routes") or [], [], routes, maps, named)
+        for hosts, upstream in routes:
+            placeholder = LABEL.match(upstream.get("name") or "")
+            wildcard = next((host for host in hosts if host.startswith("*.")), None)
+            if not placeholder or not wildcard or int(placeholder[1]) != wildcard.count("."):
+                continue
+            port, ports = str(upstream.get("port") or "80"), {}
+            for each in maps:
+                if each.get("source") == placeholder[0] and port in (each.get("destinations") or []):
+                    at = each["destinations"].index(port)
+                    ports = {str(row.get("input")): str(row["outputs"][at]) for row in each.get("mappings") or []}
+                    port = str((each.get("defaults") or ["80"])[at])
+                    break
+            suffix = wildcard[2:]
+            patterns.append(
+                {
+                    "url": "https://{}." + suffix,
+                    "to": upstream["name"].replace(placeholder[0], "{}"),
+                    "port": port,
+                    "ports": ports,
+                    # Names with a rule of their own never reach this one.
+                    "taken": sorted(h.removesuffix("." + suffix) for h in named if h.endswith("." + suffix) and "*" not in h),
+                }
+            )
+    return patterns
+
+
+def gather(routes, hosts, found, maps, named):
+    for route in routes:
+        own = [host for match in route.get("match") or [] for host in match.get("host") or []]
+        named.update(own)
+        for handler in route.get("handle") or []:
+            if handler.get("handler") == "subroute":
+                gather(handler.get("routes") or [], own or hosts, found, maps, named)
+            elif handler.get("handler") == "map":
+                maps.append(handler)
+            elif handler.get("handler") == "reverse_proxy" and handler.get("dynamic_upstreams"):
+                found.append((own or hosts, handler["dynamic_upstreams"]))
 
 
 # ── the answer ──────────────────────────────────────────────────────────────
@@ -291,7 +344,11 @@ def collect():
                 {"unit": None, "description": None, "state": "running", "program": program, "folder": None,
                  "ports": listed(mine["ports"])}
             )
-    return {"format": FORMAT, "machine": machine(), "services": services, "sites": caddy_sites()}
+    servers = caddy_servers()
+    return {
+        "format": FORMAT, "machine": machine(), "services": services,
+        "sites": caddy_sites(servers), "patterns": caddy_patterns(servers),
+    }
 
 
 def listed(ports):
