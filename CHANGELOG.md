@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The directory: one page for every site, service and device people use, open without signing in. One tab opens things; the other lists what runs, with ports and status. `DIRECTORY_NAME=directory.local` announces that name on the network.
 - Arrange the directory in Homelable: drag cards, edit groups, names, icons and links, preview it as a visitor, and undo the last save.
 - A `directory` command on bare metal installs shows the same list, even while Homelable is stopped.
+- Guides: a Guide switch on a page opens it to visitors, without signing in, with a How to use button on its directory card. Only the owner can turn it on, in the app. Live facts on a guide are folded closed; private notes, settings and hidden comments are left out.
+- Project records: a template for how and why something was built. Every version is kept.
+- An optional reason for each change, kept in the page's history.
+- Trash: a deleted page keeps its history and can be restored. Only the owner can empty it.
+- Import pages from pasted text or `.md` files. They are always private.
+- A question before a page with something like a password, key or token is saved, imported or opened to visitors. An AI tool is refused.
+- Instructions for AI tools, with a button to copy them (`backend/app/data/AI-INSTRUCTIONS.md`). Over MCP they are `get_recording_instructions`, and every change to a page's text needs a reason.
+- An AI tool's change to a guide waits for the owner to accept it.
 - A nightly scan at 02:00 (`NIGHTLY_SCAN`). Devices not seen for 14 days are marked missing.
 - "Your name for it" on a device is kept beside the name the device announces.
 - A Smart TV device type.
@@ -26,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Restoring from GitHub never opens a page to visitors. It closes a guide whose text it changes, and pages it removes go to the Trash.
 - A page the visual editor would damage opens to read, with the reason. The text editor is behind Advanced.
 - Search results, links to a page and the changes in a page's history show words, not markdown.
 - Reverse DNS only fills in a missing hostname. It no longer replaces one.

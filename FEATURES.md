@@ -193,6 +193,8 @@ http://directory.local {
 ```
 Use the port your backend runs on. `.local` names work only on the local network, not over a VPN.
 
+**Guides:** turn on **Guide** at the top of a page to let anyone who can open the directory read it, without signing in. **Shown with** picks the card that gets a **How to use** button; a guide with no card is listed under Guides. Its address stays the same when you rename it. Everything else in Documentation stays private.
+
 **Root note:** SYN scans and OS detection need root. If a scan trips on permissions, run `scripts/run_scan.py` with `sudo`, or on Linux give nmap the `NET_RAW` capability. Full details in the [README](./README.md#network-scanner).
 
 ---
@@ -257,9 +259,12 @@ Nodes: `proxmox` (host) / `vm` / `lxc`, linked host→guest by a `virtual` edge.
 - The **Library** is folders you make. **New page** / **New folder** in the header, drag an item to file it. Templates: blank, runbook, service, network overview, incident, procedure, decision (ADR), zone.
 - Editing is plain markdown and **saving is explicit**, like the canvas. An unsaved body is kept in your browser and offered back if you close the tab. `/` in the editor inserts a freshly generated block — services, hardware, network, rack — from the device's current data.
 - **Link documents** with `[[VLAN plan]]`, `[[device:nas-01]]` or `[[doc:slug|label]]`. Typing `[[` opens a picker that writes the link for you. A link to a document that does not exist yet renders red and offers to create it, and every document lists **Linked from** at the bottom — who points here.
-- **History**: the clock-arrow button in the header lists earlier versions, up to 50 per document. Read one, hit **Changes** for a line-by-line diff against the current body, **Restore** to bring it back — the body it replaces is saved to the history first.
+- **History**: the clock-arrow button in the header lists earlier versions, up to 50 per document and all of them for a project record. Say why you made a change when you save, and the reason is kept there. Read one, hit **Changes** for a line-by-line diff against the current body, **Restore** to bring it back — the body it replaces is saved to the history first.
 - **Keeping it honest**: `review_every: 6m` in a document's frontmatter badges it "due for review" when it lapses; a **device data changed** banner appears when the device has moved on since the document was written; **Regenerate** rebuilds a device document from scratch (old body kept in the history). Tags are chips under the title.
 - **Search** the whole space from the box above the tree — title, tags and body. The canvas' own search (Ctrl/Cmd+K) finds documents too, and picking one jumps here.
+- **Guides and project records** are two templates in **New document**. A guide is opened to visitors with the **Guide** switch (see Directory). A record says how and why something was built.
+- **Trash**: deleted pages keep their history and can be restored until you empty it.
+- **Import** makes private pages from pasted text or `.md` files. **Copy AI instructions** copies what an AI tool needs to know to write a record. Homelable asks before it keeps anything that looks like a password.
 - Coming from the old per-device **Notes** field? A banner offers to migrate every device that has one into a document. It copies, it does not move: the `notes` field is left exactly as it was.
 
 > **Full documentation:** [docs/documentation.md](./docs/documentation.md)
