@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Placeholder } from '@tiptap/extensions'
-import { EditorContent, useEditor } from '@tiptap/react'
+import { EditorContent, useEditor, type Editor as TiptapEditor } from '@tiptap/react'
 import { Save, X } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -9,12 +9,14 @@ import { Button } from '@/components/ui/button'
 import { DEMO } from '@/demo/mode'
 import { showDemoNotice } from '@/demo/store'
 import { DocEditor } from '../components/DocEditor'
+import { LockedPage } from '../components/LockedPage'
 import { parseFrontmatter } from '../frontmatter'
 import { IMAGE_TYPES, SUPPORTED_LABEL, isSupportedMedia, uploadError } from '../media'
 import type { LiveBlockName } from '../liveBlocks'
 import type { LinkableDevice, LinkableDoc } from '../wikilinks'
 import { EditorScreen } from './context'
 import { canEditVisually, toEditor, toMarkdown } from './markdown'
+import { pasteMarkdown } from './paste'
 import { screenExtensions } from './screenExtensions'
 import { PageDetails } from './PageDetails'
 import { Toolbar } from './Toolbar'
@@ -51,14 +53,18 @@ function split(body: string): { front: string; content: string } {
 export default function VisualEditor(props: VisualEditorProps) {
   // Decided once, on opening: a page does not change editors while being typed.
   const [visual] = useState(() => canEditVisually(split(props.body).content))
+  const [advanced, setAdvanced] = useState(false)
   if (visual) return <Editor {...props} />
+  if (advanced) return <DocEditor {...props} />
   return (
-    <div className="flex h-full flex-col">
-      <p className="border-b border-border bg-[var(--status-pending,#e3b341)]/10 px-4 py-1.5 text-xs">
-        This page has formatting the visual editor would lose, such as a footnote, so it is open as plain text.
-      </p>
-      <div className="min-h-0 flex-1"><DocEditor {...props} /></div>
-    </div>
+    <LockedPage
+      body={props.body}
+      docs={props.docs ?? NONE}
+      devices={props.devices ?? NONE}
+      liveBlocks={props.liveBlocks ?? NO_BLOCKS}
+      onClose={props.onCancel}
+      onAdvanced={() => setAdvanced(true)}
+    />
   )
 }
 
@@ -71,6 +77,7 @@ function Editor({
   const latest = useRef(body)
   const callbacks = useRef({ onChange, onSave })
   const upload = useRef<(files: File[]) => void>(() => {})
+  const self = useRef<TiptapEditor | null>(null)
   useEffect(() => { callbacks.current = { onChange, onSave } })
 
   const change = useCallback((next: string) => {
@@ -109,8 +116,13 @@ function Editor({
       },
       handlePaste: (_view, event) => {
         const files = Array.from(event.clipboardData?.files ?? [])
+        const text = event.clipboardData?.getData('text/plain') ?? ''
+        if (self.current && pasteMarkdown(self.current, text, event.clipboardData?.getData('text/html') ?? '')) {
+          event.preventDefault()
+          return true
+        }
         // Word and Excel copy a picture of the text beside it; the text is what was meant.
-        if (files.length === 0 || event.clipboardData?.getData('text/plain')) return false
+        if (files.length === 0 || text) return false
         event.preventDefault()
         upload.current(files)
         return true
@@ -120,6 +132,7 @@ function Editor({
     },
   })
 
+  useEffect(() => { self.current = editor }, [editor])
   useEffect(() => {
     if (!editor || body === latest.current) return
     latest.current = body

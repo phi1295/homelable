@@ -139,9 +139,24 @@ describe('VisualEditor', () => {
     await waitFor(() => expect(page.body()).toContain('![my rack](/api/v1/media/x.png)'))
   })
 
-  it('opens a page it could damage as text, and says why', () => {
-    setup('a[^1]\n\n[^1]: note')
-    expect(screen.getByText(/open as plain text/i)).toBeInTheDocument()
+  it('shows a page it could damage to read, with the text editor behind Advanced', async () => {
+    const page = setup('Before **bold**\n\n[![logo](/api/v1/media/x.png)](https://example.com)')
+    expect(screen.getByText(/can read this page, but not edit it here/i)).toBeInTheDocument()
+    expect(screen.getByText('bold').tagName).toBe('STRONG')
+    expect(screen.queryByLabelText('Document source')).toBeNull()
+    expect(screen.queryByText(/markdown/i)).toBeNull()
+    await press(/advanced/i)
+    await press('Open the text editor')
     expect(screen.getByLabelText('Document source')).toBeInTheDocument()
+    expect(page.onChange).not.toHaveBeenCalled()
+  })
+
+  it('formats markdown as it is pasted', async () => {
+    const page = setup('')
+    fireEvent.paste(screen.getByRole('textbox', { name: 'Page text' }), {
+      clipboardData: { files: [], types: ['text/plain'], getData: (type: string) => (type === 'text/plain' ? '## Steps\n\n- one\n- two' : '') },
+    })
+    expect(await screen.findByRole('heading', { name: 'Steps' })).toBeInTheDocument()
+    expect(page.body()).toBe('## Steps\n\n- one\n- two\n')
   })
 })

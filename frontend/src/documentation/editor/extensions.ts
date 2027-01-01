@@ -1,6 +1,6 @@
 import { Node, type AnyExtension, type JSONContent } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
-import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { OrderedList, TaskItem, TaskList } from '@tiptap/extension-list'
 import { TableKit } from '@tiptap/extension-table'
 import StarterKit from '@tiptap/starter-kit'
 
@@ -59,6 +59,15 @@ export const WikiLinkNode = Node.create({
   renderMarkdown: (node: JSONContent) => `[[${node.attrs?.inner}]]`,
 })
 
+/**
+ * Where a paragraph gives way to a block of ours. Asked with the paragraph's
+ * first letter cut off, so a match at the very start is the middle of a line.
+ */
+function lineStart(src: string, pattern: RegExp): number {
+  const at = src.search(pattern)
+  return at < 0 ? -1 : at + 1
+}
+
 export const NOTE_KINDS = [
   { id: 'note', label: 'Note' },
   { id: 'tip', label: 'Tip' },
@@ -82,7 +91,7 @@ export const NoteBox = Node.create({
   markdownTokenizer: {
     name: 'noteBox',
     level: 'block',
-    start: (src) => src.search(/^> ?\[!/m),
+    start: (src) => lineStart(src, /\n> ?\[!/),
     tokenize: (src, _tokens, lexer) => {
       const match = /^> ?\[!([A-Za-z]+)\][ \t]*(?:\n|$)((?:>[^\n]*(?:\n|$))*)\n*/.exec(src)
       if (!match) return undefined
@@ -101,6 +110,33 @@ export const NoteBox = Node.create({
   },
 })
 
+/**
+ * Numbered lists, read by the same code as every other list.
+ *
+ * The extension's own reader takes one space too few off the lines inside an
+ * item, so a command in step 2 of a guide came back with a space before it.
+ */
+export const NumberedList = OrderedList.extend({
+  markdownTokenizer: { name: 'orderedList', level: 'block', start: () => -1, tokenize: () => undefined },
+  parseMarkdown: (token, helpers) => {
+    if (token.type !== 'list' || !token.ordered) return []
+    const start = Number(token.start || 1)
+    return {
+      type: 'orderedList',
+      ...(start === 1 ? {} : { attrs: { start } }),
+      content: helpers.parseChildren(token.items ?? []),
+    }
+  },
+})
+
+/** What a kept piece of source is called on the page; nobody is shown the source itself. */
+function rawLabel(source: string): string {
+  const note = /^\[\^([^\]\n]+)\](:?)/.exec(source)
+  if (note) return note[2] ? `Footnote ${note[1]}: ${source.slice(note[0].length).trim()}` : note[1]
+  const shown = source.replace(/<!--[\s\S]*?-->/g, '').replace(/<\/?[A-Za-z][^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+  return shown || 'Hidden note, kept as it is'
+}
+
 /** Markup the page does not show — a hidden comment, a stray tag — kept exactly as written. */
 export const RawBlock = Node.create({
   name: 'rawBlock',
@@ -110,16 +146,17 @@ export const RawBlock = Node.create({
   parseHTML: () => [{ tag: 'div[data-raw]', getAttrs: (el) => ({ source: el.getAttribute('data-raw') }) }],
   renderHTML: ({ node }) => [
     'div',
-    { 'data-raw': node.attrs.source, class: 'raw-block', title: node.attrs.source },
-    'Hidden note, kept as it is',
+    { 'data-raw': node.attrs.source, class: 'raw-block', title: 'Kept as it is' },
+    rawLabel(String(node.attrs.source)),
   ],
   markdownTokenizer: {
     name: 'rawBlock',
     level: 'block',
-    start: (src) => src.search(/^</m),
+    start: (src) => lineStart(src, /\n(?:<|\[\^)/),
     tokenize: (src) => {
       if (new RegExp(`^[ \\t]*<!-- live:(?:${LIVE}) -->[ \\t]*(?:\\n|$)`).test(src)) return undefined
       const match =
+        /^\[\^[^\]\n]+\]:[^\n]*(?:\n(?:[ \t]{2,}[^\n]+|\n+[ ]{4}[^\n]+|(?!\[\^|[ \t]*(?:\n|$))[^\n]+))*(?:\n+|$)/.exec(src) ??
         /^<!--[\s\S]*?-->[^\n]*(?:\n+|$)/.exec(src) ??
         /^<(?!https?:|mailto:|[^\s>]+@)[A-Za-z/?!][^\n]*(?:\n(?![ \t]*(?:\n|$))[^\n]*)*(?:\n+|$)/.exec(src)
       return match ? { type: 'rawBlock', raw: match[0], text: match[0].trimEnd() } : undefined
@@ -135,15 +172,19 @@ export const RawInline = Node.create({
   inline: true,
   atom: true,
   addAttributes: () => ({ source: { default: '' } }),
-  parseHTML: () => [{ tag: 'span[data-raw]', getAttrs: (el) => ({ source: el.getAttribute('data-raw') }) }],
-  renderHTML: ({ node }) => ['span', { 'data-raw': node.attrs.source, class: 'raw-inline' }, node.attrs.source],
+  parseHTML: () => [{ tag: 'span[data-raw], sup[data-raw]', getAttrs: (el) => ({ source: el.getAttribute('data-raw') }) }],
+  renderHTML: ({ node }) => {
+    const source = String(node.attrs.source)
+    if (source.startsWith('[^')) return ['sup', { 'data-raw': source, class: 'raw-inline', title: 'Footnote' }, rawLabel(source)]
+    return ['span', { 'data-raw': source, class: 'raw-inline' }, source]
+  },
   markdownTokenizer: {
     name: 'rawInline',
     level: 'inline',
-    start: (src) => src.indexOf('<'),
+    start: (src) => src.search(/<|\[\^/),
     tokenize: (src) => {
       const match =
-        /^<!--[\s\S]*?-->/.exec(src) ?? /^<(?!https?:|mailto:|[^\s>]+@|br\s*\/?>)\/?[A-Za-z][^>\n]*>/i.exec(src)
+        /^\[\^[^\]\s]+\](?!:)/.exec(src) ?? /^<!--[\s\S]*?-->/.exec(src) ?? /^<(?!https?:|mailto:|[^\s>]+@|br\s*\/?>)\/?[A-Za-z][^>\n]*>/i.exec(src)
       return match ? { type: 'rawInline', raw: match[0], text: match[0] } : undefined
     },
   },
@@ -155,7 +196,8 @@ export const RawInline = Node.create({
 export function documentExtensions({ live = LiveBlock, link = WikiLinkNode }: { live?: Node; link?: Node } = {}): AnyExtension[] {
   return [
     // Markdown has no underline, so the editor does not offer one it would lose.
-    StarterKit.configure({ underline: false, trailingNode: false, link: { openOnClick: false, defaultProtocol: 'https' } }),
+    StarterKit.configure({ underline: false, orderedList: false, trailingNode: false, link: { openOnClick: false, defaultProtocol: 'https' } }),
+    NumberedList,
     TableKit.configure({ table: { resizable: false } }),
     TaskList,
     TaskItem.configure({ nested: true }),
