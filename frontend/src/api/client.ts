@@ -2,6 +2,7 @@ import axios from 'axios'
 import { API_BASE_URL } from '@/utils/basePath'
 import { useAuthStore } from '@/stores/authStore'
 import type { AuthMode, AuthUser } from '@/stores/authStore'
+import type { DirectoryDraft, DirectoryLayout } from '@/directory/types'
 import type { InventoryEntry, ServiceInfo } from '@/types'
 import type { ImporterKey } from '@/utils/importers'
 import { DEMO } from '@/demo/mode'
@@ -564,6 +565,11 @@ export interface DiscoveredLinksData {
 export const directoryApi = {
   /** Ask the machine Homelable runs on what it runs now. */
   refresh: () => api.post<{ available: boolean; changed: number; error: string | null }>('/directory/refresh'),
+  layout: () => api.get<DirectoryLayout>('/directory/layout'),
+  saveLayout: (draft: DirectoryDraft) => api.put<DirectoryLayout>('/directory/layout', draft),
+  undoLayout: () => api.post<DirectoryLayout>('/directory/undo'),
+  /** The finished page for a draft, as visitors would get it. Nothing is saved. */
+  preview: (draft: DirectoryDraft) => api.post<string>('/directory/preview', draft, { responseType: 'text' }),
 }
 
 /** The page of links to every site. Opens without signing in. */

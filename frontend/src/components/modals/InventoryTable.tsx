@@ -7,7 +7,7 @@ import { NODE_TYPE_DEFAULT_ICONS } from '@/utils/nodeIcons'
 import { orderedSources, SOURCE_META } from '@/utils/deviceSources'
 import { formatRelative, formatTimestamp } from '@/utils/timeFormat'
 import {
-  deviceLabel, deviceLastSeen, deviceType,
+  deviceLabel, deviceLastSeen, deviceType, ownName,
   type InventorySort, type InventorySortKey,
 } from '@/utils/inventorySort'
 import { badgeInk, badgeStyle } from '@/utils/badgeColor'
@@ -144,6 +144,7 @@ function InventoryRow({ device, selectMode, selected, highlighted, rowRef, onCli
         <div className="flex items-center gap-2 min-w-0">
           <Icon size={14} className="shrink-0 text-muted-foreground" />
           <span className="truncate font-medium text-foreground" title={label}>{label}</span>
+          {ownName(device) && <span className="truncate text-muted-foreground">{ownName(device)}</span>}
           {device.status === 'hidden' && <EyeOff size={12} className="shrink-0 text-muted-foreground" />}
         </div>
       </td>
@@ -186,7 +187,7 @@ function InventoryRow({ device, selectMode, selected, highlighted, rowRef, onCli
         )}
       </td>
       <td className="px-2 py-1.5 whitespace-nowrap text-muted-foreground" title={formatTimestamp(seen)}>
-        {formatRelative(seen)}
+        {formatRelative(seen)}{device.missing && <span className="ml-1.5 text-warning">missing</span>}
       </td>
     </tr>
   )

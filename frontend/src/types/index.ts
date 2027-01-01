@@ -203,6 +203,8 @@ export interface InventoryEntry {
   node_last_scan?: string | null
   node_last_modified?: string | null
   node_last_seen?: string | null
+  /** Unseen for two weeks of scanning. */
+  missing?: boolean
   /**
    * Rack modelisation — the front panel this device wears in every rack it is
    * mounted in. The inventory row owns it; a mount only places it. Null/absent

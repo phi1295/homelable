@@ -62,6 +62,7 @@ import { bootstrapAuth } from '@/auth/bootstrap'
 const DocumentationView = lazy(async () => ({
   default: (await import('@/documentation/components/DocumentationView')).DocumentationView,
 }))
+const DirectoryEditor = lazy(() => import('@/directory/DirectoryEditor'))
 import { useDocsStore } from '@/documentation/store'
 import { useGitSyncStore } from '@/stores/gitSyncStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -266,6 +267,12 @@ export default function App() {
     },
     [setAppView],
   )
+
+  // The Edit link on the directory page leads here. Read before anything rewrites the address.
+  const [openDirectory] = useState(() => !STANDALONE && new URLSearchParams(window.location.search).get('view') === 'directory')
+  useEffect(() => {
+    if (openDirectory && isAuthenticated) setAppView('directory')
+  }, [openDirectory, isAuthenticated, setAppView])
 
   // Opening Homelable is when its list of this machine's services is brought up to date.
   useEffect(() => {
@@ -575,7 +582,11 @@ export default function App() {
                 </button>
               </div>
             )}
-            {appView === 'documentation' ? (
+            {appView === 'directory' ? (
+              <Suspense fallback={<div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">Loading…</div>}>
+                <DirectoryEditor />
+              </Suspense>
+            ) : appView === 'documentation' ? (
               <Suspense
                 fallback={<div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">Loading documentation…</div>}
               >

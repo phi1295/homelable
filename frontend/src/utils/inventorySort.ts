@@ -30,6 +30,11 @@ export function deviceLabel(d: InventoryEntry): string {
   return d.label ?? d.friendly_name ?? d.hostname ?? specialServiceName(d) ?? d.ip ?? d.ieee_address ?? 'device'
 }
 
+/** The name the user gave a device that goes by its own, for showing beside it. */
+export function ownName(d: InventoryEntry): string | null {
+  return d.friendly_name && d.friendly_name !== deviceLabel(d) ? d.friendly_name : null
+}
+
 /** Most recent sign of life: the device's own, else its canvas node's, else discovery. */
 export function deviceLastSeen(d: InventoryEntry): string {
   return d.last_seen ?? d.node_last_seen ?? d.discovered_at

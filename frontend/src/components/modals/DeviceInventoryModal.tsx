@@ -13,7 +13,7 @@ import { NODE_TYPE_DEFAULT_ICONS } from '@/utils/nodeIcons'
 import { toast } from 'sonner'
 import { InventoryDeviceModal, type InventoryEntry } from '@/components/modals/InventoryDeviceModal'
 import type { ServiceInfo } from '@/types'
-import { deviceLabel, deviceType, nextSort, sortDevices, type InventorySort, type InventorySortKey } from '@/utils/inventorySort'
+import { deviceLabel, deviceType, nextSort, ownName, sortDevices, type InventorySort, type InventorySortKey } from '@/utils/inventorySort'
 import { badgeStyle } from '@/utils/badgeColor'
 import { InventoryTable } from './InventoryTable'
 import { applyAutoEdges, type AutoEdge } from '@/utils/autoEdges'
@@ -1175,6 +1175,8 @@ function DeviceCard({ device, selected, selectMode, highlighted, onClick, cardRe
         </div>
         <div className="flex-1 min-w-0">
           <div className="text-sm font-medium text-foreground break-all leading-snug">{label}</div>
+          {ownName(device) && <div className="text-xs text-muted-foreground break-words">{ownName(device)}</div>}
+          {device.missing && <div className="text-xs text-warning">Not seen for two weeks</div>}
           <div className="flex items-center gap-1 mt-0.5 flex-wrap">
             {sources.map((s) => (
               <span

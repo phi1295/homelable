@@ -8,7 +8,7 @@ import { create } from 'zustand'
  * first section that belongs to the whole homelab rather than to one design, so
  * the mode has to be state of its own.
  */
-export type AppView = 'canvas' | 'documentation'
+export type AppView = 'canvas' | 'documentation' | 'directory'
 
 interface UiState {
   view: AppView

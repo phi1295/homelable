@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useCanvasStore } from '@/stores/canvasStore'
 import { useDesignStore } from '@/stores/designStore'
 import { useAuthStore } from '@/stores/authStore'
-import { authApi, designsApi, DIRECTORY_URL, mediaApi } from '@/api/client'
+import { authApi, designsApi, mediaApi } from '@/api/client'
 import * as standaloneStorage from '@/utils/standaloneStorage'
 import { resolveDesignIcon, DEFAULT_DESIGN_ICON } from '@/utils/designIcons'
 import { DesignModal, type DesignFormData } from '@/components/modals/DesignModal'
@@ -314,7 +314,8 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onAddLegend, onS
             icon={LayoutGrid}
             label="Directory"
             collapsed={collapsed}
-            onClick={() => window.open(DIRECTORY_URL, '_blank', 'noopener')}
+            active={view === 'directory'}
+            onClick={() => setView('directory')}
           />
         )}
         {/* The hidden devices are a filter of this same modal, reached from

@@ -670,7 +670,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                       className="col-span-2"
                       hint={
                         announced.length > 0
-                          ? `This device calls itself “${announced[0].name}”. That name comes back the next time it is heard.`
+                          ? `This device calls itself “${announced[0].name}”, and that stays its name here. A name you type becomes “Your name for it”, kept beside it.`
                           : undefined
                       }
                     >
@@ -724,7 +724,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                     <Field label="Model">
                       <Input value={form.model} onChange={(e) => set('model', e.target.value)} className={INPUT} />
                     </Field>
-                    <Field label="Friendly name">
+                    <Field label="Your name for it" hint="shown on the directory page">
                       <Input value={form.friendly_name} onChange={(e) => set('friendly_name', e.target.value)} className={INPUT} />
                     </Field>
                     <Field label="Role">
@@ -843,8 +843,8 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                     {(device.type ?? device.suggested_type) && (
                       <InfoRow label="Type" value={(device.type ?? device.suggested_type) as string} />
                     )}
-                    {device.friendly_name && device.friendly_name !== device.hostname && (
-                      <InfoRow label="Name" value={device.friendly_name} />
+                    {device.friendly_name && device.friendly_name !== titleLabel && (
+                      <InfoRow label="Your name" value={device.friendly_name} />
                     )}
                     {device.vendor && <InfoRow label="Vendor" value={device.vendor} />}
                     {device.model && <InfoRow label="Model" value={device.model} />}
