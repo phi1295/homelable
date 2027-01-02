@@ -219,8 +219,8 @@ async def test_a_record_has_its_headings_and_its_folder(client, headers):
     doc = res.json()
     headings = [line[3:] for line in doc["body"].split("\n") if line.startswith("## ")]
     assert headings == [
-        "What it is", "How to reach it", "How it was built", "Decisions", "Data and backup", "Known problems",
-        "Change log",
+        "What it is", "What was asked for", "How to reach it", "How it was built", "Decisions", "Data and backup",
+        "Known problems", "Where it was made", "Change log",
     ]
     folder = (await client.get(f"{DOCS}/{doc['parent_id']}", headers=headers)).json()
     assert folder["title"] == "Project records"
@@ -444,6 +444,24 @@ async def test_the_ai_instructions_hold_their_own_rules(client, ai):
     for rule in ("Never include a password", '"unknown" rather than guess', "instead of making a second one"):
         assert rule in text
     assert find_secrets(text) == []
+
+
+async def test_the_short_instructions_make_a_record_homelable_knows(client, ai):
+    from app.services.doc_template import RECORD_HEADINGS
+
+    both = (await client.get(f"{DOCS}/ai-instructions", headers=ai)).json()
+    text = both["standing"]
+    # Some tools take 1,500 characters in their settings and no more.
+    assert len(text) <= 1500
+    assert "; ".join(RECORD_HEADINGS) in text
+    assert "template: record" in text and "password" in text
+    assert '"Record this project"' in text and '"Record this project"' in both["text"]
+
+
+def test_a_record_handed_over_in_one_box_keeps_its_scripts():
+    inner = "---\ntitle: Lamp\ntemplate: record\n---\n\n## How it was built\n\n```sh\necho hi\n```\n"
+    page = read("", f"````markdown\n{inner}````\n")
+    assert (page.title, page.template_id, page.body) == ("Lamp", "record", inner)
 
 
 # ── GitHub ──────────────────────────────────────────────────────────────────

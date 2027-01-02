@@ -120,7 +120,7 @@ const HEADINGS: Record<string, string[]> = {
   procedure: ['Goal', 'Prerequisites', 'Steps', 'Verification'],
   decision: ['Status', 'Context', 'Decision', 'Consequences'],
   guide: ['What you want to do', 'Steps', 'Not working?'],
-  record: ['What it is', 'How to reach it', 'How it was built', 'Decisions', 'Data and backup', 'Known problems', 'Change log'],
+  record: ['What it is', 'What was asked for', 'How to reach it', 'How it was built', 'Decisions', 'Data and backup', 'Known problems', 'Where it was made', 'Change log'],
   zone: ['Purpose', 'Members', 'Addressing', 'Access', 'Notes'],
 }
 

@@ -641,7 +641,7 @@ export const documentsApi = {
   emptyTrash: () => api.delete('/documents/trash'),
   import: (items: import('@/documentation/types').ImportItem[], check: boolean) =>
     api.post<import('@/documentation/types').ImportResult[]>('/documents/import', { items, check }),
-  aiInstructions: () => api.get<{ text: string }>('/documents/ai-instructions'),
+  aiInstructions: () => api.get<{ text: string; standing: string }>('/documents/ai-instructions'),
   backlinks: (id: string) =>
     api.get<import('@/documentation/types').DocBacklink[]>(`/documents/${id}/backlinks`),
   regenerate: (id: string) =>

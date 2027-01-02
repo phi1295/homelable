@@ -36,7 +36,7 @@ from app.services.secret_check import unsettled
 
 router = APIRouter()
 
-_INSTRUCTIONS = Path(__file__).parents[2] / "data" / "AI-INSTRUCTIONS.md"
+_DATA = Path(__file__).parents[2] / "data"
 
 
 async def _page(db: AsyncSession, document_id: str) -> Document:
@@ -48,8 +48,11 @@ async def _page(db: AsyncSession, document_id: str) -> Document:
 
 @router.get("/ai-instructions", response_model=dict[str, str])
 async def ai_instructions(_: str = Depends(get_current_user)) -> dict[str, str]:
-    """What to tell an AI tool before it writes a record."""
-    return {"text": _INSTRUCTIONS.read_text(encoding="utf-8")}
+    """What to tell an AI tool: everything, for one chat, and a short form to keep in its settings."""
+    return {
+        "text": (_DATA / "AI-INSTRUCTIONS.md").read_text(encoding="utf-8"),
+        "standing": (_DATA / "AI-STANDING-INSTRUCTIONS.md").read_text(encoding="utf-8"),
+    }
 
 
 # ── guides ──────────────────────────────────────────────────────────────────

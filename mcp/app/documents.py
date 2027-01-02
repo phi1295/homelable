@@ -46,6 +46,7 @@ DOC_TEMPLATES = [
 
 # The rules in backend/app/data/AI-INSTRUCTIONS.md, in short; get_recording_instructions serves the whole.
 RECORDING_RULES = (
+    "When the owner says 'Record this project', write or update its record here. "
     "Before writing to the documentation, call get_recording_instructions once and follow it. "
     "Never write a password, key or token, only where it is kept. Write 'unknown' rather than guess. "
     "Search first, and update an existing record instead of making a second one. "

@@ -264,7 +264,7 @@ Nodes: `proxmox` (host) / `vm` / `lxc`, linked host→guest by a `virtual` edge.
 - **Search** the whole space from the box above the tree — title, tags and body. The canvas' own search (Ctrl/Cmd+K) finds documents too, and picking one jumps here.
 - **Guides and project records** are two templates in **New document**. A guide is opened to visitors with the **Guide** switch (see Directory). A record says how and why something was built.
 - **Trash**: deleted pages keep their history and can be restored until you empty it.
-- **Import** makes private pages from pasted text or `.md` files. **Copy AI instructions** copies what an AI tool needs to know to write a record. Homelable asks before it keeps anything that looks like a password.
+- **Import** makes private pages from pasted text or `.md` files. **Record a project** gives you instructions to paste into any AI tool, so that "Record this project" makes it write down what was asked for, how it was built, what was chosen and why, and which chat it came from. Homelable asks before it keeps anything that looks like a password.
 - Coming from the old per-device **Notes** field? A banner offers to migrate every device that has one into a document. It copies, it does not move: the `notes` field is left exactly as it was.
 
 > **Full documentation:** [docs/documentation.md](./docs/documentation.md)

@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Trash: a deleted page keeps its history and can be restored. Only the owner can empty it.
 - Import pages from pasted text or `.md` files. They are always private.
 - A question before a page with something like a password, key or token is saved, imported or opened to visitors. An AI tool is refused.
-- Instructions for AI tools, with a button to copy them (`backend/app/data/AI-INSTRUCTIONS.md`). Over MCP they are `get_recording_instructions`, and every change to a page's text needs a reason.
+- Instructions for AI tools, under **Record a project**: a short form for a tool's settings, after which "Record this project" is all you say, and a full one for a single chat (`backend/app/data/AI-INSTRUCTIONS.md`). Over MCP they are `get_recording_instructions`, and every change to a page's text needs a reason.
 - An AI tool's change to a guide waits for the owner to accept it.
 - A nightly scan at 02:00 (`NIGHTLY_SCAN`). Devices not seen for 14 days are marked missing.
 - "Your name for it" on a device is kept beside the name the device announces.

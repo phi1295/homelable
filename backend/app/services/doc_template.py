@@ -41,11 +41,13 @@ TEMPLATE_RECORD = "record"
 
 RECORD_HEADINGS = [
     "What it is",
+    "What was asked for",
     "How to reach it",
     "How it was built",
     "Decisions",
     "Data and backup",
     "Known problems",
+    "Where it was made",
     "Change log",
 ]
 # What goes under a heading, for the two templates whose headings need saying. Plain, so what is typed over it is too.
@@ -53,11 +55,13 @@ HEADING_HELP = {
     "What you want to do": "One sentence: what this page helps someone do.",
     "Steps": "1. The first thing to do, in plain words.\n2. The next thing.",
     "Not working?": "What usually goes wrong, and what to try. Who to ask after that.",
+    "What was asked for": "What you wanted and the problem it solves, with any limits you set.",
     "How to reach it": "Its web address or how to open it, and where its password is kept. Never the password.",
     "How it was built": "Every step in order, with versions. Whole config files and scripts, or a link to them.",
-    "Decisions": "What was chosen, what was not, and why.",
+    "Decisions": "What was chosen, what else was considered, and why.",
     "Data and backup": "Where its data is, what backs it up, and how to restore it.",
     "Known problems": "What goes wrong, and the way around it.",
+    "Where it was made": "Date, AI tool, name of the chat, and a link to it. One line for each chat.",
     "Change log": "Date: what changed and why. Newest first.",
 }
 

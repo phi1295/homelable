@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Archive, BookOpen, ChevronDown, ChevronRight, FilePlus, FileUp, FolderPlus, House, Link2, Radio, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { docsviewApi, documentsApi, scanApi } from '@/api/client'
+import { docsviewApi, scanApi } from '@/api/client'
 import { DEMO } from '@/demo/mode'
 import { showDemoNotice } from '@/demo/store'
 import { InventoryDeviceModal } from '@/components/modals/InventoryDeviceModal'
@@ -37,6 +37,7 @@ import { ImportModal } from './ImportModal'
 import { MigrateNotesBanner } from './MigrateNotesBanner'
 import { NewDocMenu } from './NewDocMenu'
 import { ProposalReview } from './ProposalReview'
+import { RecordModal } from './RecordModal'
 import { RegenerateDocModal } from './RegenerateDocModal'
 import { SecretsModal } from './SecretsModal'
 import { SetHomepageModal } from './SetHomepageModal'
@@ -147,6 +148,7 @@ export function DocumentationView() {
   const [exporting, setExporting] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [recordOpen, setRecordOpen] = useState(false)
   const [homepageConfirm, setHomepageConfirm] = useState(false)
   const [settingHome, setSettingHome] = useState(false)
   const [homeBannerDismissed, setHomeBannerDismissed] = useState(() => isHomepageBannerDismissed())
@@ -358,16 +360,6 @@ export function DocumentationView() {
       toast.error('Could not export the documentation')
     } finally {
       setExporting(false)
-    }
-  }, [])
-
-  const handleCopyInstructions = useCallback(async () => {
-    try {
-      const { data } = await documentsApi.aiInstructions()
-      if (!(await copyToClipboard(data.text))) throw new Error('blocked')
-      toast.success('Copied. Paste it into the AI tool first, then ask for the record.')
-    } catch {
-      toast.error('Could not copy the instructions')
     }
   }, [])
 
@@ -706,8 +698,8 @@ export function DocumentationView() {
             <Button size="xs" variant="ghost" className="cursor-pointer gap-1 px-1.5" title="Deleted pages" onClick={() => setTrashOpen(true)}>
               <Trash2 size={12} /> Trash
             </Button>
-            <Button size="xs" variant="ghost" className="cursor-pointer gap-1 px-1.5" title="What to paste into an AI tool before it writes a record" onClick={() => void handleCopyInstructions()}>
-              <Sparkles size={12} /> Copy AI instructions
+            <Button size="xs" variant="ghost" className="cursor-pointer gap-1 px-1.5" title="Have any AI tool write down what you built with it" onClick={() => setRecordOpen(true)}>
+              <Sparkles size={12} /> Record a project
             </Button>
           </div>
         )}
@@ -943,6 +935,7 @@ export function DocumentationView() {
 
         <SecretsModal />
         <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} />
+        <RecordModal open={recordOpen} onClose={() => setRecordOpen(false)} onImport={() => { setRecordOpen(false); setImportOpen(true) }} />
         <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
 
         <InventoryDeviceModal

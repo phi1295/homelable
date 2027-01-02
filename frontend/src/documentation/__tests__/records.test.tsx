@@ -4,17 +4,20 @@ import { directoryApi, documentsApi } from '@/api/client'
 import { GuideBar } from '../components/GuideBar'
 import { ImportModal } from '../components/ImportModal'
 import { ProposalReview } from '../components/ProposalReview'
+import { RecordModal } from '../components/RecordModal'
 import { SecretsModal } from '../components/SecretsModal'
 import { TrashModal } from '../components/TrashModal'
+import { copyToClipboard } from '@/utils/clipboard'
 import { useDocsStore } from '../store'
 import type { Doc } from '../types'
 
+vi.mock('@/utils/clipboard', () => ({ copyToClipboard: vi.fn(async () => true) }))
 vi.mock('@/api/client', () => ({
   DIRECTORY_URL: '/api/v1/directory/',
   directoryApi: { layout: vi.fn() },
   documentsApi: {
     list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), backlinks: vi.fn(), setGuide: vi.fn(), proposals: vi.fn(), acceptProposal: vi.fn(),
-    refuseProposal: vi.fn(), trash: vi.fn(), restoreTrash: vi.fn(), deleteForGood: vi.fn(), emptyTrash: vi.fn(), import: vi.fn(),
+    refuseProposal: vi.fn(), trash: vi.fn(), restoreTrash: vi.fn(), deleteForGood: vi.fn(), emptyTrash: vi.fn(), import: vi.fn(), aiInstructions: vi.fn(),
   },
 }))
 const api = vi.mocked(documentsApi)
@@ -140,5 +143,19 @@ describe('Import', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(api.import).toHaveBeenLastCalledWith([{ name: '', text: '# Lamp', into: 'd1', secrets: 'not' }], false)
+  })
+})
+
+describe('Record a project', () => {
+  it('copies the short form for settings, the full one for a chat, and leads on to Import', async () => {
+    api.aiInstructions.mockResolvedValue(ok({ text: 'FULL', standing: 'SHORT' }))
+    const onImport = vi.fn()
+    render(<RecordModal open onClose={vi.fn()} onImport={onImport} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy for its settings' }))
+    await waitFor(() => expect(copyToClipboard).toHaveBeenLastCalledWith('SHORT'))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy for one chat' }))
+    await waitFor(() => expect(copyToClipboard).toHaveBeenLastCalledWith('FULL'))
+    fireEvent.click(screen.getByRole('button', { name: 'Import the record' }))
+    expect(onImport).toHaveBeenCalled()
   })
 })
