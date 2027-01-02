@@ -92,6 +92,26 @@ export interface TrashEntry {
   inside: string[]
 }
 
+/** A service on this machine, and the pages that record how it was built. */
+export interface RecordedService {
+  key: string
+  name: string
+  what: string
+  unit: string | null
+  ports: number[]
+  url: string | null
+  records: { id: string; title: string }[]
+  /** The owner chose the page; otherwise its title named the service. */
+  linked: boolean
+  /** It needs no record. */
+  skip: boolean
+}
+
+export interface RecordCheck {
+  services: RecordedService[]
+  unfinished: { id: string; title: string; gaps: string[] }[]
+}
+
 export interface ImportItem {
   name: string
   text: string

@@ -314,6 +314,8 @@ class DirectoryState(Base):
     previous: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # {device_id, patterns, checked_at}, from the host services helper.
     facts: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # {service key: {"docs": [page ids], "skip": bool}}: what the owner said in `app.services.record_check`.
+    records: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

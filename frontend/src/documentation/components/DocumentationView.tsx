@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, BookOpen, ChevronDown, ChevronRight, FilePlus, FileUp, FolderPlus, House, Link2, Radio, Search, Sparkles, Trash2, X } from 'lucide-react'
+import { Archive, BookOpen, ChevronDown, ChevronRight, FilePlus, FileUp, FolderPlus, House, Link2, ListChecks, Radio, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { docsviewApi, scanApi } from '@/api/client'
+import { docsviewApi, documentsApi, scanApi } from '@/api/client'
 import { DEMO } from '@/demo/mode'
 import { showDemoNotice } from '@/demo/store'
 import { InventoryDeviceModal } from '@/components/modals/InventoryDeviceModal'
@@ -19,6 +19,8 @@ import { formatRelative } from '@/utils/timeFormat'
 import { downloadAllDocs, downloadDoc } from '../export'
 import { isOverdue } from '../frontmatter'
 import { dismissHomepageBanner, isHomepageBannerDismissed } from '../homepageBanner'
+import { missingCount } from '../missingRecords'
+import type { RecordCheck } from '../types'
 import { NotSaved } from '../secrets'
 import { driftedIds, useDocsStore } from '../store'
 import {
@@ -34,6 +36,7 @@ import { DocTreeGroups, DocTreeItem, type CreateInFolder, type TreeDnd } from '.
 import { DocViewer } from './DocViewer'
 import { GuideBar } from './GuideBar'
 import { ImportModal } from './ImportModal'
+import { MissingRecordsModal } from './MissingRecordsModal'
 import { MigrateNotesBanner } from './MigrateNotesBanner'
 import { NewDocMenu } from './NewDocMenu'
 import { ProposalReview } from './ProposalReview'
@@ -149,6 +152,15 @@ export function DocumentationView() {
   const [trashOpen, setTrashOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [recordOpen, setRecordOpen] = useState(false)
+  const [missingOpen, setMissingOpen] = useState(false)
+  const [recordCheck, setRecordCheck] = useState<RecordCheck | null>(null)
+  // Again whenever a page is added, removed or saved.
+  useEffect(() => {
+    if (DEMO) return
+    let current = true
+    documentsApi.recordCheck().then(({ data }) => current && setRecordCheck(data)).catch(() => {})
+    return () => { current = false }
+  }, [docs, missingOpen])
   const [homepageConfirm, setHomepageConfirm] = useState(false)
   const [settingHome, setSettingHome] = useState(false)
   const [homeBannerDismissed, setHomeBannerDismissed] = useState(() => isHomepageBannerDismissed())
@@ -701,6 +713,10 @@ export function DocumentationView() {
             <Button size="xs" variant="ghost" className="cursor-pointer gap-1 px-1.5" title="Have any AI tool write down what you built with it" onClick={() => setRecordOpen(true)}>
               <Sparkles size={12} /> Record a project
             </Button>
+            <Button size="xs" variant="ghost" className="cursor-pointer gap-1 px-1.5" title="Services nobody has written down yet" onClick={() => setMissingOpen(true)}>
+              <ListChecks size={12} /> Missing records
+              {missingCount(recordCheck) > 0 && <span className="rounded-full bg-primary/20 px-1.5 text-[10px] text-primary">{missingCount(recordCheck)}</span>}
+            </Button>
           </div>
         )}
         <div className={cn('flex items-center gap-1 px-2 py-1.5', DEMO && 'border-t border-border')}>
@@ -935,6 +951,14 @@ export function DocumentationView() {
 
         <SecretsModal />
         <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} />
+        <MissingRecordsModal
+          open={missingOpen}
+          onClose={() => setMissingOpen(false)}
+          check={recordCheck}
+          onCheck={setRecordCheck}
+          docs={docs}
+          onOpenDoc={(id) => void open(id)}
+        />
         <RecordModal open={recordOpen} onClose={() => setRecordOpen(false)} onImport={() => { setRecordOpen(false); setImportOpen(true) }} />
         <ImportModal open={importOpen} onClose={() => setImportOpen(false)} onRecord={() => { setImportOpen(false); setRecordOpen(true) }} />
 

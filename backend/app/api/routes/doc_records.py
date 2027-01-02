@@ -5,6 +5,7 @@ Mounted before the documents routes, whose `/{document_id}` would answer for the
 
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -27,10 +28,11 @@ from app.schemas.documents import (
     ImportRequest,
     ImportResult,
     ProposalResponse,
+    RecordAnswer,
     SecretsRequest,
     TrashEntry,
 )
-from app.services import directory_layout, doc_import, doc_proposals, doc_search, doc_trash
+from app.services import directory_layout, doc_import, doc_proposals, doc_search, doc_trash, record_check
 from app.services.doc_tree import slugify, unique_slug
 from app.services.secret_check import unsettled
 
@@ -53,6 +55,28 @@ async def ai_instructions(_: str = Depends(get_current_user)) -> dict[str, str]:
         "text": (_DATA / "AI-INSTRUCTIONS.md").read_text(encoding="utf-8"),
         "standing": (_DATA / "AI-STANDING-INSTRUCTIONS.md").read_text(encoding="utf-8"),
     }
+
+
+# ── what is not written down yet ────────────────────────────────────────────
+
+
+@router.get("/record-check", response_model=dict[str, Any])
+async def check_records(db: AsyncSession = Depends(get_db), _: str = Depends(get_current_user)) -> dict[str, Any]:
+    """The services on this machine with the records about them, and the records with empty sections."""
+    return await record_check.check(db)
+
+
+@router.put("/record-check", response_model=dict[str, Any])
+async def answer_record_check(
+    body: RecordAnswer, db: AsyncSession = Depends(get_db), _: str = Depends(require_owner)
+) -> dict[str, Any]:
+    changes = body.model_dump(exclude_unset=True)
+    if changes.get("document_id"):
+        await _page(db, changes["document_id"])
+    if not await record_check.answer(db, body.key, changes):
+        raise HTTPException(404, "That service is not on this machine any more")
+    await db.commit()
+    return await record_check.check(db)
 
 
 # ── guides ──────────────────────────────────────────────────────────────────

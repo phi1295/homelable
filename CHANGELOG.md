@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A `directory` command on bare metal installs shows the same list, even while Homelable is stopped.
 - Guides: a Guide switch on a page opens it to visitors, without signing in, with a How to use button on its directory card. Only the owner can turn it on, in the app. Live facts on a guide are folded closed; private notes, settings and hidden comments are left out.
 - Project records: a template for how and why something was built. Every version is kept.
+- Missing records: the services on this machine with no record or description, and the records with empty sections. Each has a prompt to copy for the AI tool that built it.
 - An optional reason for each change, kept in the page's history.
 - Trash: a deleted page keeps its history and can be restored. Only the owner can empty it.
 - Import pages from pasted text or `.md` files. They are always private.

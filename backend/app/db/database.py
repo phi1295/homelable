@@ -71,6 +71,7 @@ DOCUMENT_DDL: tuple[tuple[str, str], ...] = (
     ("documents.is_homepage", "ALTER TABLE documents ADD COLUMN is_homepage BOOLEAN DEFAULT 0"),
     ("document_revisions.reason", "ALTER TABLE document_revisions ADD COLUMN reason TEXT"),
     ("document_revisions.note", "ALTER TABLE document_revisions ADD COLUMN note TEXT"),
+    ("directory_state.records", "ALTER TABLE directory_state ADD COLUMN records JSON"),
     ("documents.is_guide", "ALTER TABLE documents ADD COLUMN is_guide BOOLEAN DEFAULT 0"),
     ("documents.guide_slug", "ALTER TABLE documents ADD COLUMN guide_slug TEXT"),
     ("documents.guide_card", "ALTER TABLE documents ADD COLUMN guide_card JSON"),

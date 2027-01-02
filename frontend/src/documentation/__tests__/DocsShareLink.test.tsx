@@ -18,6 +18,7 @@ vi.mock('@/utils/clipboard', () => ({ copyToClipboard: vi.fn() }))
 
 vi.mock('@/api/client', () => ({
   documentsApi: {
+    recordCheck: () => Promise.resolve({ data: { services: [], unfinished: [] } }),
     list: vi.fn().mockResolvedValue({ data: [] }),
     coverage: vi.fn().mockResolvedValue({
       data: { devices: 0, documented: 0, header_only: 0, notes_unmigrated: 0 },

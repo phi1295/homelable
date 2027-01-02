@@ -276,6 +276,11 @@ async def _write(db: AsyncSession, ref: dict[str, Any], kind: str, changes: dict
     return {"ref": {**ref, **{k: row[k] for k in ("host", "service_name") if k in row}}, "kind": kind, "changes": old}
 
 
+async def describe(db: AsyncSession, ref: dict[str, Any], words: str) -> None:
+    """Say what a service is for. Blank goes back to what was found. Does not commit."""
+    await _write(db, ref, "service", {"description": words})
+
+
 def _clean_url(raw: Any) -> str:
     url = str(raw or "").strip()
     if url and "://" not in url:

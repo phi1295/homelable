@@ -17,6 +17,7 @@ vi.mock('sonner', async () => (await import('@/test/mocks')).mockSonner())
 
 vi.mock('@/api/client', () => ({
   documentsApi: {
+    recordCheck: () => Promise.resolve({ data: { services: [], unfinished: [] } }),
     list: vi.fn(),
     coverage: vi.fn(),
     get: vi.fn(),

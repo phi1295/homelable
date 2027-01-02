@@ -3,13 +3,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { directoryApi, documentsApi } from '@/api/client'
 import { GuideBar } from '../components/GuideBar'
 import { ImportModal } from '../components/ImportModal'
+import { MissingRecordsModal } from '../components/MissingRecordsModal'
 import { ProposalReview } from '../components/ProposalReview'
 import { RecordModal } from '../components/RecordModal'
 import { SecretsModal } from '../components/SecretsModal'
 import { TrashModal } from '../components/TrashModal'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useDocsStore } from '../store'
-import type { Doc } from '../types'
+import type { Doc, RecordCheck } from '../types'
 
 vi.mock('@/utils/clipboard', () => ({ copyToClipboard: vi.fn(async () => true) }))
 vi.mock('@/api/client', () => ({
@@ -17,7 +18,7 @@ vi.mock('@/api/client', () => ({
   directoryApi: { layout: vi.fn() },
   documentsApi: {
     list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), backlinks: vi.fn(), setGuide: vi.fn(), proposals: vi.fn(), acceptProposal: vi.fn(),
-    refuseProposal: vi.fn(), trash: vi.fn(), restoreTrash: vi.fn(), deleteForGood: vi.fn(), emptyTrash: vi.fn(), import: vi.fn(), aiInstructions: vi.fn(),
+    refuseProposal: vi.fn(), trash: vi.fn(), restoreTrash: vi.fn(), deleteForGood: vi.fn(), emptyTrash: vi.fn(), import: vi.fn(), aiInstructions: vi.fn(), answerRecordCheck: vi.fn(),
   },
 }))
 const api = vi.mocked(documentsApi)
@@ -161,5 +162,33 @@ describe('Record a project', () => {
     await waitFor(() => expect(copyToClipboard).toHaveBeenLastCalledWith('FULL'))
     fireEvent.click(screen.getByRole('button', { name: 'Import the record' }))
     expect(onImport).toHaveBeenCalled()
+  })
+})
+
+describe('Missing records', () => {
+  const service = (extra = {}) => ({ key: 'lamp.service', name: 'Lamp', what: '', unit: 'lamp.service', ports: [8200], url: null, records: [], linked: false, skip: false, ...extra })
+  const check = (...services: ReturnType<typeof service>[]): RecordCheck => ({ services, unfinished: [{ id: 'd1', title: 'Printing', gaps: ['Decisions'] }] })
+
+  it('asks for what is missing, one service at a time', async () => {
+    api.aiInstructions.mockResolvedValue(ok({ text: 'FULL', standing: 'SHORT' }))
+    api.answerRecordCheck.mockResolvedValue(ok(check()))
+    const onCheck = vi.fn()
+    const onOpenDoc = vi.fn()
+    render(<MissingRecordsModal open onClose={vi.fn()} check={check(service(), service({ key: 'ssh.service', name: 'SSH', skip: true }))} onCheck={onCheck} docs={[doc()]} onOpenDoc={onOpenDoc} />)
+    expect(screen.getByText('No record yet (1)')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy prompt for Lamp' }))
+    await waitFor(() => expect(copyToClipboard).toHaveBeenLastCalledWith(expect.stringMatching(/^FULL[^]*“Lamp”[^]*lamp\.service[^]*8200/)))
+    const words = screen.getByLabelText('What Lamp is for')
+    fireEvent.change(words, { target: { value: 'Lights up' } })
+    fireEvent.blur(words)
+    await waitFor(() => expect(api.answerRecordCheck).toHaveBeenLastCalledWith({ key: 'lamp.service', description: 'Lights up' }))
+    fireEvent.change(screen.getByLabelText('Page that records Lamp'), { target: { value: 'd1' } })
+    await waitFor(() => expect(api.answerRecordCheck).toHaveBeenLastCalledWith({ key: 'lamp.service', document_id: 'd1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Lamp needs no record' }))
+    await waitFor(() => expect(api.answerRecordCheck).toHaveBeenLastCalledWith({ key: 'lamp.service', skip: true }))
+    expect(onCheck).toHaveBeenCalledTimes(3)
+    expect(screen.getByText('Empty or unknown: Decisions')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Printing' }))
+    expect(onOpenDoc).toHaveBeenCalledWith('d1')
   })
 })

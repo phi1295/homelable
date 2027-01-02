@@ -212,6 +212,15 @@ class ImportResult(BaseModel):
     document_id: str | None = None
 
 
+class RecordAnswer(BaseModel):
+    """What the owner says about one service: which page records it, that it needs none, or what it is."""
+
+    key: str
+    document_id: str | None = None
+    skip: bool | None = None
+    description: str | None = Field(default=None, max_length=500)
+
+
 class RevisionSummary(BaseModel):
     id: str
     document_id: str

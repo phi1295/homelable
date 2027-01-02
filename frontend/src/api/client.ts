@@ -641,6 +641,9 @@ export const documentsApi = {
   emptyTrash: () => api.delete('/documents/trash'),
   import: (items: import('@/documentation/types').ImportItem[], check: boolean) =>
     api.post<import('@/documentation/types').ImportResult[]>('/documents/import', { items, check }),
+  recordCheck: () => api.get<import('@/documentation/types').RecordCheck>('/documents/record-check'),
+  answerRecordCheck: (data: { key: string; document_id?: string | null; skip?: boolean; description?: string }) =>
+    api.put<import('@/documentation/types').RecordCheck>('/documents/record-check', data),
   aiInstructions: () => api.get<{ text: string; standing: string }>('/documents/ai-instructions'),
   backlinks: (id: string) =>
     api.get<import('@/documentation/types').DocBacklink[]>(`/documents/${id}/backlinks`),

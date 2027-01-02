@@ -71,6 +71,13 @@ tags: [project]
 
 Then the headings above, each as a line starting with `## `. Do not use HTML.
 
+## If this is not the chat where it was built
+
+The owner may have lost that chat. If you can look at the machine, work it out
+from there, reading only: the service's settings, its folder, its config files
+and scripts. Show the owner what you found and ask about the rest. What was asked
+for and why is often only in their memory, so ask before writing "unknown".
+
 ## Where to save it
 
 - **If you are connected to Homelable**, save it there directly. Search first.
