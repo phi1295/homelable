@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { documentsApi } from '@/api/client'
@@ -7,6 +8,11 @@ import { copyToClipboard } from '@/utils/clipboard'
 
 /** How to get any AI tool to write down what was built with it, and bring that here. */
 export function RecordModal({ open, onClose, onImport }: { open: boolean; onClose: () => void; onImport: () => void }) {
+  const [prompt, setPrompt] = useState('')
+  useEffect(() => {
+    if (open) documentsApi.aiInstructions().then(({ data }) => setPrompt(data.standing)).catch(() => {})
+  }, [open])
+
   async function copy(which: 'standing' | 'text') {
     try {
       const { data } = await documentsApi.aiInstructions()
@@ -32,6 +38,11 @@ export function RecordModal({ open, onClose, onImport }: { open: boolean; onClos
             <p className="mb-2 text-xs text-muted-foreground">
               Paste this into its settings, where it keeps instructions for every chat. From then on it knows what to do.
             </p>
+            {prompt && (
+              <pre tabIndex={0} aria-label="The prompt" className="mb-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-background p-2.5 font-sans text-xs">
+                {prompt}
+              </pre>
+            )}
             <Button size="sm" variant="secondary" className="cursor-pointer" onClick={() => void copy('standing')}>Copy for its settings</Button>
           </li>
           <li>

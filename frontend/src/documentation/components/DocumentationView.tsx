@@ -936,7 +936,7 @@ export function DocumentationView() {
         <SecretsModal />
         <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} />
         <RecordModal open={recordOpen} onClose={() => setRecordOpen(false)} onImport={() => { setRecordOpen(false); setImportOpen(true) }} />
-        <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+        <ImportModal open={importOpen} onClose={() => setImportOpen(false)} onRecord={() => { setImportOpen(false); setRecordOpen(true) }} />
 
         <InventoryDeviceModal
           factsOnly

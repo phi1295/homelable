@@ -13,7 +13,7 @@ import { FoundSecrets } from './SecretsModal'
 const TOO_BIG = 2_000_000
 
 /** Text from anywhere, such as an AI tool's record, made into private pages. */
-export function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ImportModal({ open, onClose, onRecord }: { open: boolean; onClose: () => void; onRecord: () => void }) {
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
       <DialogContent className="border-border bg-popover sm:max-w-xl">
@@ -21,6 +21,10 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
           <DialogTitle>Import pages</DialogTitle>
           <DialogDescription className="text-xs">Paste a page, or choose files ending in .md. New pages are private.</DialogDescription>
         </DialogHeader>
+        <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs">
+          Coming from an AI chat? Say “Record this project” there first, so nothing is left out. The tool needs the prompt for that once.{' '}
+          <button type="button" className="cursor-pointer text-primary hover:underline" onClick={onRecord}>Show me the prompt</button>
+        </p>
         {open && <Importer onClose={onClose} />}
       </DialogContent>
     </Dialog>
